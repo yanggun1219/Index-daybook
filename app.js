@@ -120,6 +120,9 @@ const state = {
   aiBriefError: '',
   quickEntrySide: null,
   favReorderMode: false,
+  scanLoading: false,
+  scanData: null,
+  scanError: '',
   autoLive: safeRead('daybook_v9_autolive', '1') === '1',
   lastTickPrice: null
 };
@@ -1308,6 +1311,100 @@ async function requestAiBrief() {
   }
 }
 
+
+async function runMarketScan() {
+  if (!state.workerUrl) {
+    showToast('하단 설정에서 서버 주소를 먼저 입력해 주세요');
+    return;
+  }
+  if (state.scanLoading) return;
+  state.scanLoading = true;
+  state.scanError = '';
+  renderScanBox();
+  try {
+    const favs = loadFavStocks();
+    const url = `${state.workerUrl.replace(/\/+$/, '')}/scan?favs=${encodeURIComponent(favs.join(','))}`;
+    const res = await fetch(url);
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `스캔 실패 (${res.status})`);
+    state.scanData = j;
+  } catch (err) {
+    state.scanError = err.message || '스캔 요청 실패';
+  } finally {
+    state.scanLoading = false;
+    renderScanBox();
+  }
+}
+
+function renderScanBox() {
+  const btn = document.getElementById('btn-run-scan');
+  const box = document.getElementById('scan-result-box');
+  if (!btn || !box) return;
+  const c = getColors();
+  const d = state.dark;
+  btn.style.backgroundColor = d ? 'rgba(99,102,241,0.18)' : '#EEF2FF';
+  btn.style.color = d ? '#C7D2FE' : '#4338CA';
+  btn.style.border = `1px solid ${d ? 'rgba(129,140,248,0.35)' : 'rgba(99,102,241,0.25)'}`;
+  btn.textContent = state.scanLoading ? '⚡ 실시간 거래대금 상위 스캔 중...' : '⚡ 실시간 주도주 TOP 5 스캔 (거래대금 상위 + 관심종목)';
+
+  if (!state.scanData && !state.scanError) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.style.backgroundColor = c.card;
+  box.style.border = `1px solid ${c.border}`;
+  const tileStyle = `background-color:${c.tile}; border:1px solid ${c.border};`;
+
+  if (state.scanError) {
+    box.innerHTML = `<div class="text-[11px] font-bold" style="color:${c.down};">${state.scanError}</div>`;
+    return;
+  }
+  const sd = state.scanData;
+  const picks = Array.isArray(sd.topPicks) ? sd.topPicks : [];
+  let html = `<div class="flex items-center justify-between gap-2">
+    <div class="text-[11px] font-black">🔥 매수 후보 TOP ${picks.length} <span class="font-bold opacity-55">(${sd.modeLabel || '실시간'} · ${sd.scannedCount || 0}종목)</span></div>
+    <button id="btn-scan-close" type="button" class="text-[10px] font-bold opacity-55">닫기</button>
+  </div>`;
+  if (!picks.length) {
+    html += `<div class="text-[11px] opacity-65 py-2 text-center">현재 조건에 맞는 종목을 찾지 못했습니다.</div>`;
+  } else {
+    html += `<div class="space-y-1.5">`;
+    picks.forEach((pk, idx) => {
+      const pCol = pk.pct >= 0 ? c.up : c.down;
+      const sCol = pk.score >= 20 ? c.up : pk.score <= -20 ? c.down : c.muted;
+      html += `<button type="button" data-scan-pick="${pk.name}" class="w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2 transition-colors" style="${tileStyle}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md" style="background-color:${sCol}1A; color:${sCol};">${idx + 1}위</span>
+            <span class="text-xs font-extrabold truncate">${pk.isFav ? '★ ' : ''}${pk.name}</span>
+          </div>
+          <div class="text-[10px] font-semibold opacity-65 truncate mt-0.5">${pk.reason}</div>
+        </div>
+        <div class="text-right shrink-0 tabular">
+          <div class="text-xs font-black" style="color:${sCol}">${pk.score > 0 ? '+' : ''}${pk.score}점</div>
+          <div class="text-[10px] font-bold" style="color:${pCol}">${fmtNum(pk.price, 0)}원 (${fmtSigned(pk.pct, '%')})</div>
+        </div>
+      </button>`;
+    });
+    html += `</div>`;
+  }
+  box.innerHTML = html;
+  const closeBtn = document.getElementById('btn-scan-close');
+  if (closeBtn) closeBtn.onclick = () => { state.scanData = null; state.scanError = ''; renderScanBox(); };
+  box.querySelectorAll('[data-scan-pick]').forEach(el => {
+    el.addEventListener('click', () => {
+      const nm = el.dataset.scanPick;
+      if (!nm) return;
+      state.stockQuery = nm;
+      safeWrite('daybook_v8_stock', nm);
+      const inp = document.getElementById('stock-search-input');
+      if (inp) inp.value = nm;
+      fetchStockData(nm, false);
+    });
+  });
+}
+
 function renderScalpCard() {
   const box = document.getElementById('scalp-card');
   if (!box) return;
@@ -1813,7 +1910,9 @@ function renderAll() {
     const favs = loadFavStocks();
     const curLabel = (state.stockPayload && state.stockPayload.name && !state.stockLoading) ? state.stockPayload.name : state.stockQuery;
     const isFavNow = Boolean(curLabel && (favs.includes(curLabel) || favs.includes(state.stockQuery)));
-    const favBtn = document.getElementById('btn-fav-stock');
+    const scanBtn = document.getElementById('btn-run-scan');
+  if (scanBtn) scanBtn.addEventListener('click', () => runMarketScan());
+  const favBtn = document.getElementById('btn-fav-stock');
     if (favBtn) {
       favBtn.textContent = isFavNow ? '★' : '☆';
       favBtn.style.backgroundColor = isFavNow ? 'rgba(245,158,11,0.18)' : c.card;
@@ -1846,6 +1945,7 @@ function renderAll() {
       return `<button data-preset="${name}" class="preset-btn inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 transition-colors" style="background-color:${bg}; color:${col}; border:1px solid ${bd};">${isFav ? '★ ' : ''}${name}${rmBtn}</button>`;
     }).join('');
     presetsEl.innerHTML = reorderToggleHtml + chipsHtml;
+    renderScanBox();
 
   }
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FFFFFF" id="meta-theme-color" />
-  <title>지수 관측소 v10.3</title>
+  <title>지수 관측소 v10.4</title>
   <link rel="icon" type="image/png" href="icon-512.png" />
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="manifest" href="manifest.json" />
@@ -59,7 +59,7 @@
         <div class="flex items-center gap-2.5">
           <div id="brand-icon" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"></div>
           <div>
-            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v10.3</span></div>
+            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v10.4</span></div>
             <div id="header-stamp" class="text-[11px] font-semibold opacity-60 tabular leading-tight">종가 기준</div>
           </div>
         </div>
@@ -90,6 +90,10 @@
           <button id="stock-search-btn" type="submit" class="px-4 py-2.5 rounded-2xl text-xs font-extrabold shrink-0 transition-colors">조회</button>
         </form>
         <div id="stock-presets" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <button id="btn-run-scan" type="button" class="w-full py-2 px-3 rounded-2xl text-[11.5px] font-black transition-colors flex items-center justify-center gap-1.5">⚡ 실시간 주도주 TOP 5 스캔</button>
+        </div>
+        <div id="scan-result-box" class="hidden rounded-[22px] p-3 space-y-2 transition-colors"></div>
       </section>
 
       <!-- Soft Pastel Hero Card -->
@@ -193,7 +197,7 @@
 
   <script>if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}</script>
   <script src="data.js"></script>
-  <script src="model.js?v=1030"></script>
-  <script src="app.js?v=1030"></script>
+  <script src="model.js?v=1040"></script>
+  <script src="app.js?v=1040"></script>
 </body>
 </html>
