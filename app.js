@@ -1373,7 +1373,7 @@ function renderScanBox() {
     picks.forEach((pk, idx) => {
       const pCol = pk.pct >= 0 ? c.up : c.down;
       const sCol = pk.score >= 20 ? c.up : pk.score <= -20 ? c.down : c.muted;
-      html += `<button type="button" data-scan-pick="${pk.name}" class="w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2 transition-colors" style="${tileStyle}">
+      html += `<button type="button" data-scan-pick="${pk.name}" data-scan-code="${pk.code || ''}" class="w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2 transition-colors" style="${tileStyle}">
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md" style="background-color:${sCol}1A; color:${sCol};">${idx + 1}위</span>
@@ -1395,12 +1395,14 @@ function renderScanBox() {
   box.querySelectorAll('[data-scan-pick]').forEach(el => {
     el.addEventListener('click', () => {
       const nm = el.dataset.scanPick;
-      if (!nm) return;
-      state.stockQuery = nm;
-      safeWrite('daybook_v8_stock', nm);
+      const cd = el.dataset.scanCode || '';
+      if (!nm && !cd) return;
+      state.stockDisplayNameHint = nm || '';
+      state.stockQuery = cd || nm;
+      safeWrite('daybook_v8_stock', cd || nm);
       const inp = document.getElementById('stock-search-input');
-      if (inp) inp.value = nm;
-      fetchStockData(nm, false);
+      if (inp) inp.value = nm || cd;
+      fetchStockData(cd || nm, false);
     });
   });
 }
@@ -2285,6 +2287,10 @@ async function fetchStockData(query, silent = false) {
     }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '조회 실패');
+    if (state.stockDisplayNameHint && data && data.isKr && (/^\d{6}$/.test(data.name || '') || /^[A-Za-z0-9.,&\s-]+$/.test(data.name || ''))) {
+      data.name = state.stockDisplayNameHint;
+    }
+    state.stockDisplayNameHint = '';
     state.stockPayload = data;
     let analysis = typeof analyzeStockSeries === 'function' ? analyzeStockSeries(data) : null;
     if (analysis && data.perp && typeof applyStockPerpOverlay === 'function') {
