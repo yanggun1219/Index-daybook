@@ -3,6 +3,37 @@
 const DEFAULT_WORKER_URL = 'https://index-daybook-live.yanggun1219.workers.dev';
 const MARKET_LABELS = { KOSPI: '코스피', KOSDAQ: '코스닥', NASDAQ: '나스닥 종합' };
 
+
+const RECENT_STOCKS_KEY = 'daybook_v10_recent';
+
+function loadRecentStocks() {
+  try {
+    const arr = JSON.parse(safeRead(RECENT_STOCKS_KEY, '[]'));
+    return Array.isArray(arr) ? arr.filter(x => x && (x.name || x.query)) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveRecentStocks(arr) {
+  safeWrite(RECENT_STOCKS_KEY, JSON.stringify((arr || []).slice(0, 15)));
+}
+
+function recordRecentStock(name, query, code) {
+  const nm = String(name || query || '').trim();
+  const q = String(code || query || name || '').trim();
+  if (!nm || !q) return;
+  const list = loadRecentStocks().filter(x => x.name !== nm && x.query !== q);
+  list.unshift({ name: nm, query: q, code: String(code || '').trim() });
+  saveRecentStocks(list);
+}
+
+function removeRecentStock(name) {
+  const list = loadRecentStocks().filter(x => x.name !== name && x.query !== name);
+  saveRecentStocks(list);
+  renderAll();
+}
+
 const FAV_STOCKS_KEY = 'daybook_v10_favs';
 
 function loadFavStocks() {
@@ -123,6 +154,7 @@ const state = {
   scanLoading: false,
   scanData: null,
   scanError: '',
+  stockListTab: 'preset', // 'preset' | 'recent'
   autoLive: safeRead('daybook_v9_autolive', '1') === '1',
   lastTickPrice: null
 };
@@ -1058,7 +1090,15 @@ function evaluateScalpCheck(nowMs) {
 
   const snapNow = getCurrentAssetSnapshot();
   const candlesNow2 = getCandlesForView().slice(-15);
-  const fcGate = buildForecastCandle(candlesNow2, NaN, pr.phase === 'intraday', snapNow.price);
+  let openForGate = NaN;
+  if (pr.phase === 'intraday') {
+    if (isStock && sp && sp.rows && sp.rows.length && Number.isFinite(sp.rows[sp.rows.length - 1][3])) {
+      openForGate = sp.rows[sp.rows.length - 1][3];
+    } else if (!isStock && state.liveIndices[state.tab] && Number.isFinite(state.liveIndices[state.tab].open)) {
+      openForGate = state.liveIndices[state.tab].open;
+    }
+  }
+  const fcGate = buildForecastCandle(candlesNow2, openForGate, pr.phase === 'intraday', snapNow.price);
   const upsideLeftPct = (pr.phase === 'intraday' && fcGate && Number.isFinite(fcGate.close) && Number.isFinite(snapNow.price) && snapNow.price > 0)
     ? ((fcGate.close / snapNow.price) - 1) * 100
     : NaN;
@@ -1912,7 +1952,13 @@ function renderAll() {
     const favs = loadFavStocks();
     const curLabel = (state.stockPayload && state.stockPayload.name && !state.stockLoading) ? state.stockPayload.name : state.stockQuery;
     const isFavNow = Boolean(curLabel && (favs.includes(curLabel) || favs.includes(state.stockQuery)));
-    const scanBtn = document.getElementById('btn-run-scan');
+    const btnSP = document.getElementById('btn-slist-preset');
+  const btnSR = document.getElementById('btn-slist-recent');
+  const btnRC = document.getElementById('btn-recent-clear');
+  if (btnSP) btnSP.addEventListener('click', () => { state.stockListTab = 'preset'; renderAll(); });
+  if (btnSR) btnSR.addEventListener('click', () => { state.stockListTab = 'recent'; state.favReorderMode = false; renderAll(); });
+  if (btnRC) btnRC.addEventListener('click', () => { saveRecentStocks([]); showToast('최근 조회 목록을 비웠어요'); renderAll(); });
+  const scanBtn = document.getElementById('btn-run-scan');
   if (scanBtn) scanBtn.addEventListener('click', () => runMarketScan());
   const favBtn = document.getElementById('btn-fav-stock');
     if (favBtn) {
@@ -1946,7 +1992,43 @@ function renderAll() {
       const rmBtn = isFav ? `<span data-fav-rm="${name}" class="ml-1 opacity-65 hover:opacity-100" style="padding:0 2px;">×</span>` : '';
       return `<button data-preset="${name}" class="preset-btn inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 transition-colors" style="background-color:${bg}; color:${col}; border:1px solid ${bd};">${isFav ? '★ ' : ''}${name}${rmBtn}</button>`;
     }).join('');
-    presetsEl.innerHTML = reorderToggleHtml + chipsHtml;
+    const recents = loadRecentStocks();
+    const listTabsWrap = document.getElementById('stock-list-tabs');
+    const btnTabPreset = document.getElementById('btn-slist-preset');
+    const btnTabRecent = document.getElementById('btn-slist-recent');
+    const btnRecClear = document.getElementById('btn-recent-clear');
+    if (listTabsWrap) listTabsWrap.style.backgroundColor = c.tile;
+    if (btnTabPreset) {
+      const onP = state.stockListTab !== 'recent';
+      btnTabPreset.style.backgroundColor = onP ? (d ? '#2E3546' : '#FFFFFF') : 'transparent';
+      btnTabPreset.style.color = onP ? c.text : c.muted;
+    }
+    if (btnTabRecent) {
+      const onR = state.stockListTab === 'recent';
+      btnTabRecent.textContent = recents.length ? `최근 조회 (${recents.length})` : '최근 조회';
+      btnTabRecent.style.backgroundColor = onR ? (d ? '#2E3546' : '#FFFFFF') : 'transparent';
+      btnTabRecent.style.color = onR ? c.text : c.muted;
+    }
+    if (btnRecClear) {
+      btnRecClear.classList.toggle('hidden', state.stockListTab !== 'recent' || !recents.length);
+      btnRecClear.style.color = c.muted;
+    }
+
+    if (state.stockListTab === 'recent') {
+      presetsEl.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5';
+      if (!recents.length) {
+        presetsEl.innerHTML = `<span class="text-[11px] font-semibold opacity-55 py-1">아직 최근 조회한 종목이 없습니다.</span>`;
+      } else {
+        presetsEl.innerHTML = recents.map(it => {
+          const on = curLabel === it.name || state.stockQuery === it.query || state.stockQuery === it.name;
+          const bg = on ? (d ? '#F8FAFC' : '#111827') : c.card;
+          const col = on ? (d ? '#111827' : '#FFFFFF') : c.text;
+          return `<button data-recent-q="${it.query}" data-recent-name="${it.name}" class="recent-btn inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 transition-colors" style="background-color:${bg}; color:${col}; border:1px solid ${c.border};">${it.name}<span data-recent-rm="${it.name}" class="ml-1 opacity-55" style="padding:0 2px;">×</span></button>`;
+        }).join('');
+      }
+    } else {
+      presetsEl.innerHTML = reorderToggleHtml + chipsHtml;
+    }
     renderScanBox();
 
   }
@@ -2292,6 +2374,7 @@ async function fetchStockData(query, silent = false) {
     }
     state.stockDisplayNameHint = '';
     state.stockPayload = data;
+    recordRecentStock(data.name || q, q, data.isKr && data.symbol ? data.symbol.split('.')[0] : '');
     let analysis = typeof analyzeStockSeries === 'function' ? analyzeStockSeries(data) : null;
     if (analysis && data.perp && typeof applyStockPerpOverlay === 'function') {
       analysis.perp = data.perp;
@@ -2515,6 +2598,24 @@ function bindEvents() {
       if (rm && rm.dataset && rm.dataset.favRm) {
         e.stopPropagation();
         toggleFavStock(rm.dataset.favRm);
+        return;
+      }
+      const rRm = e.target && e.target.closest ? e.target.closest('[data-recent-rm]') : null;
+      if (rRm && rRm.dataset && rRm.dataset.recentRm) {
+        e.stopPropagation();
+        removeRecentStock(rRm.dataset.recentRm);
+        return;
+      }
+      const rBtn = e.target && e.target.closest ? e.target.closest('.recent-btn') : null;
+      if (rBtn && rBtn.dataset && rBtn.dataset.recentQ) {
+        const rq = rBtn.dataset.recentQ;
+        const rn = rBtn.dataset.recentName || rq;
+        state.stockDisplayNameHint = rn;
+        state.stockQuery = rq;
+        safeWrite('daybook_v8_stock', rq);
+        const inp = document.getElementById('stock-search-input');
+        if (inp) inp.value = rn;
+        fetchStockData(rq, false);
         return;
       }
       const btn = e.target && e.target.closest ? e.target.closest('.preset-btn') : null;
