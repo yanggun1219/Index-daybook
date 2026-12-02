@@ -1616,6 +1616,10 @@ function renderScanBox() {
 function renderScalpCard() {
   const box = document.getElementById('scalp-card');
   if (!box) return;
+  if (state.tab === 'PICKS') {
+    box.style.display = 'none';
+    return;
+  }
   const c = getColors();
   box.style.backgroundColor = c.card;
   box.style.border = `1px solid ${c.border}`;
@@ -2110,7 +2114,10 @@ function renderAll() {
   stockBar.classList.toggle('hidden', !isStock);
   ['hero-card', 'scalp-card', 'chart-card', 'context-panel', 'drawer-section'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.toggle('hidden', isPicks);
+    if (el) {
+      el.classList.toggle('hidden', isPicks);
+      if (id === 'scalp-card') el.style.display = isPicks ? 'none' : '';
+    }
   });
   renderPicksView();
   if (isPicks) return;
