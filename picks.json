@@ -1,0 +1,33 @@
+{
+  "scan_date": "2026-12-02",
+  "updated_kst": "초기 샘플 데이터 (GitHub Actions 실행 시 실제 전종목 스캔 결과로 자동 교체됩니다)",
+  "universe_count": 2600,
+  "candidate_count": 75,
+  "qualified_count": 18,
+  "is_sample": true,
+  "picks": [
+    {
+      "code": "000660",
+      "name": "SK하이닉스",
+      "market": "KOSPI",
+      "sector": "반도체",
+      "concept": "조용한 매집",
+      "score": 88,
+      "price": 1180000,
+      "pct": 1.8,
+      "tr_eok": 12450,
+      "vol_ratio": 3.1,
+      "entry_price": 1180000,
+      "target_price": 1228000,
+      "target_pct": 4.1,
+      "stop_price": 1144000,
+      "stop_pct": -3.1,
+      "reasons": [
+        "최근 거래량 평소 대비 3.1배 급증에도 주가 +1.8%로 매물 소화",
+        "외인·기관 동반 순매수로 저가 매수 유입",
+        "60일 고점 대비 -8.5% 위치로 부담 적은 자리"
+      ]
+    }
+  ],
+  "history": []
+}

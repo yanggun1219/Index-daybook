@@ -155,6 +155,9 @@ const state = {
   scanData: null,
   scanError: '',
   stockListTab: 'preset', // 'preset' | 'recent'
+  picksData: null,
+  picksLoading: false,
+  picksError: '',
   autoLive: safeRead('daybook_v9_autolive', '1') === '1',
   lastTickPrice: null
 };
@@ -1376,6 +1379,169 @@ async function runMarketScan() {
   }
 }
 
+
+async function fetchDailyPicks(force = false) {
+  if (state.picksLoading) return;
+  if (state.picksData && !force) {
+    renderPicksView();
+    return;
+  }
+  state.picksLoading = true;
+  state.picksError = '';
+  renderPicksView();
+  try {
+    const res = await fetch(`picks.json?t=${Date.now()}`);
+    if (!res.ok) throw new Error('picks.json 파일이 아직 생성되지 않았습니다. GitHub Actions를 한 번 실행해 주세요.');
+    const j = await res.json();
+    state.picksData = j;
+  } catch (err) {
+    state.picksError = err.message || '오늘의 추천 종목을 불러오지 못했습니다.';
+  } finally {
+    state.picksLoading = false;
+    renderPicksView();
+  }
+}
+
+function renderPicksView() {
+  const box = document.getElementById('picks-view');
+  if (!box) return;
+  const isPicks = state.tab === 'PICKS';
+  box.classList.toggle('hidden', !isPicks);
+  if (!isPicks) return;
+
+  const c = getColors();
+  const d = state.dark;
+  const cardStyle = `background-color:${c.card}; border:1px solid ${c.border};`;
+  const tileStyle = `background-color:${c.tile}; border:1px solid ${c.border};`;
+  const accentCol = d ? '#A5B4FC' : '#4338CA';
+  const accentBg = d ? 'rgba(99,102,241,0.18)' : '#EEF2FF';
+
+  if (state.picksLoading) {
+    box.innerHTML = `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-70" style="${cardStyle}">오늘의 추천 종목을 불러오는 중입니다...</div>`;
+    return;
+  }
+  if (state.picksError || !state.picksData) {
+    box.innerHTML = `<div class="rounded-[24px] p-5 space-y-2.5 text-center" style="${cardStyle}">
+      <div class="text-xs font-extrabold" style="color:${c.down};">${state.picksError || '추천 데이터가 아직 없습니다.'}</div>
+      <div class="text-[11px] opacity-65">GitHub 저장소의 Actions에서 <b>Daily KR Stock Picks</b>를 한 번 실행하면 매일 16:30 · 07:10에 자동 갱신됩니다.</div>
+      <button id="btn-picks-retry" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold" style="background-color:${accentBg}; color:${accentCol};">다시 불러오기</button>
+    </div>`;
+    const rb = document.getElementById('btn-picks-retry');
+    if (rb) rb.onclick = () => fetchDailyPicks(true);
+    return;
+  }
+
+  const pd = state.picksData;
+  const picks = Array.isArray(pd.picks) ? pd.picks : [];
+  const hist = Array.isArray(pd.history) ? pd.history : [];
+  const avgHist = hist.length ? (hist.reduce((s, x) => s + (Number(x.ret_pct) || 0), 0) / hist.length) : NaN;
+  const avgCol = Number.isFinite(avgHist) ? (avgHist >= 0 ? c.up : c.down) : c.muted;
+
+  let html = `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-sm font-black tracking-tight">오늘의 추천 종목 TOP ${picks.length}</div>
+        <div class="text-[10.5px] font-bold opacity-60 truncate mt-0.5">${pd.is_sample ? pd.updated_kst : `${pd.updated_kst} · 아침 프리장 전 1~2일 스윙`}</div>
+      </div>
+      <button id="btn-picks-refresh" type="button" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0" style="${tileStyle}">↻ 새로고침</button>
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-center tabular">
+      <div class="p-2 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-60">전종목 스캔</div>
+        <div class="text-xs font-black mt-0.5">${fmtNum(pd.universe_count || 0, 0)}개</div>
+      </div>
+      <div class="p-2 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-60">조건 통과</div>
+        <div class="text-xs font-black mt-0.5">${fmtNum(pd.qualified_count || 0, 0)}개</div>
+      </div>
+      <div class="p-2 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-60">직전 평균</div>
+        <div class="text-xs font-black mt-0.5" style="color:${avgCol}">${Number.isFinite(avgHist) ? fmtSigned(Number(avgHist.toFixed(2)), '%') : '누적 대기'}</div>
+      </div>
+    </div>
+  </div>`;
+
+  for (let i = 0; i < picks.length; i++) {
+    const p = picks[i];
+    const pCol = Number(p.pct) >= 0 ? c.up : c.down;
+    html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1 flex-wrap mb-1">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${accentBg}; color:${accentCol};">${i + 1}위</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold opacity-75" style="${tileStyle}">${p.sector || '기타'}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.up}18; color:${c.up};">${p.concept || '추천'}</span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-base font-black tracking-tight">${p.name}</span>
+            <span class="text-[11px] font-bold opacity-55 tabular">${p.code}</span>
+          </div>
+        </div>
+        <div class="text-right shrink-0 tabular">
+          <div class="text-sm font-black" style="color:${accentCol};">${p.score}점</div>
+          <div class="text-[11.5px] font-extrabold mt-0.5" style="color:${pCol};">${fmtNum(p.price, 0)}원 (${fmtSigned(p.pct, '%')})</div>
+        </div>
+      </div>
+      <div class="p-3 rounded-2xl space-y-1 text-[11.5px] font-semibold leading-snug break-keep" style="${tileStyle}">
+        ${(p.reasons || []).map(r => `<div>• ${r}</div>`).join('')}
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 text-center tabular">
+        <div class="p-2 rounded-2xl" style="${tileStyle}">
+          <div class="text-[9.5px] font-bold opacity-60">진입 기준</div>
+          <div class="text-[11.5px] font-black mt-0.5">${fmtNum(p.entry_price, 0)}원</div>
+        </div>
+        <div class="p-2 rounded-2xl" style="${tileStyle}">
+          <div class="text-[9.5px] font-bold opacity-60">1~2일 목표</div>
+          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.up};">${fmtNum(p.target_price, 0)}원</div>
+        </div>
+        <div class="p-2 rounded-2xl" style="${tileStyle}">
+          <div class="text-[9.5px] font-bold opacity-60">비상 손절</div>
+          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.down};">${fmtNum(p.stop_price, 0)}원</div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-0.5">
+        <span class="text-[10.5px] font-bold opacity-60 tabular">거래대금 ${fmtNum(p.tr_eok, 0)}억 · 거래량 ${p.vol_ratio}배</span>
+        <button type="button" data-pick-open="${p.code}" data-pick-name="${p.name}" class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="background-color:${accentBg}; color:${accentCol};">종목 관측으로 보기 →</button>
+      </div>
+    </div>`;
+  }
+
+  if (hist.length) {
+    html += `<div class="rounded-[24px] p-4 space-y-2" style="${cardStyle}">
+      <div class="text-xs font-black">직전 추천 실제 결과 (자동 채점)</div>
+      <div class="space-y-1.5">
+        ${hist.slice(0, 10).map(h => {
+          const hCol = Number(h.ret_pct) >= 0 ? c.up : c.down;
+          return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+            <span class="truncate">${h.date} · <b>${h.name}</b> <span class="opacity-60">(${h.concept || ''})</span></span>
+            <span class="font-black shrink-0" style="color:${hCol};">${fmtSigned(h.ret_pct, '%')}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  box.innerHTML = html;
+  const rBtn = document.getElementById('btn-picks-refresh');
+  if (rBtn) rBtn.onclick = () => fetchDailyPicks(true);
+  box.querySelectorAll('[data-pick-open]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.pickOpen;
+      const name = btn.dataset.pickName || code;
+      state.tab = 'STOCK';
+      state.phaseOverride = null;
+      state.lastTickPrice = null;
+      state.stockDisplayNameHint = name;
+      state.stockQuery = code;
+      safeWrite('daybook_v8_stock', code);
+      const inp = document.getElementById('stock-search-input');
+      if (inp) inp.value = name;
+      scheduleLiveLoops();
+      fetchStockData(code, false);
+    });
+  });
+}
+
 function renderScanBox() {
   const btn = document.getElementById('btn-run-scan');
   const box = document.getElementById('scan-result-box');
@@ -1937,10 +2103,17 @@ function renderAll() {
     btn.style.color = on ? (d ? '#111827' : '#FFFFFF') : c.muted;
   });
 
-  // Stock bar visibility & styling
+  // Tab-specific section visibility (PICKS vs Index/Stock)
+  const isPicks = state.tab === 'PICKS';
   const stockBar = document.getElementById('stock-bar');
   const isStock = state.tab === 'STOCK';
   stockBar.classList.toggle('hidden', !isStock);
+  ['hero-card', 'scalp-card', 'chart-card', 'context-panel', 'drawer-section'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', isPicks);
+  });
+  renderPicksView();
+  if (isPicks) return;
   if (isStock) {
     const inp = document.getElementById('stock-search-input');
     const sBtn = document.getElementById('stock-search-btn');
@@ -2430,7 +2603,10 @@ function bindEvents() {
       state.lastTickPrice = null;
       scheduleLiveLoops();
       document.getElementById('chart-readout').textContent = '봉을 눌러 시·종가 확인';
-      if (state.tab === 'STOCK') {
+      if (state.tab === 'PICKS') {
+        renderAll();
+        fetchDailyPicks(false);
+      } else if (state.tab === 'STOCK') {
         document.getElementById('stock-search-input').value = state.stockQuery;
         if (!state.stockPayload) fetchStockData(state.stockQuery);
         else renderAll();
@@ -2448,7 +2624,8 @@ function bindEvents() {
   });
 
   document.getElementById('btn-live-refresh').addEventListener('click', () => {
-    if (state.tab === 'STOCK') fetchStockData(state.stockQuery);
+    if (state.tab === 'PICKS') fetchDailyPicks(true);
+    else if (state.tab === 'STOCK') fetchStockData(state.stockQuery);
     else fetchLiveMarketData(false);
   });
 
@@ -2636,6 +2813,7 @@ let fullRefreshTimer = null;
 let tickInFlight = false;
 
 function getTickTarget() {
+  if (state.tab === 'PICKS') return null;
   if (state.tab === 'KOSPI' || state.tab === 'KOSDAQ' || state.tab === 'NASDAQ') {
     return { target: state.tab, intervalMs: state.tab === 'NASDAQ' ? 5000 : 1500 };
   }
@@ -2741,6 +2919,7 @@ function scheduleLiveLoops() {
   tickTimer = setInterval(runSingleTick, tickMs);
   fullRefreshTimer = setInterval(() => {
     if (!state.autoLive || document.hidden) return;
+    if (state.tab === 'PICKS') return;
     if (state.tab === 'STOCK') {
       if (state.stockQuery && !state.stockLoading) fetchStockData(state.stockQuery, true);
     } else {

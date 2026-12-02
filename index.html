@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FFFFFF" id="meta-theme-color" />
-  <title>지수 관측소 v10.5</title>
+  <title>지수 관측소 v11.0</title>
   <link rel="icon" type="image/png" href="icon-512.png" />
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="manifest" href="manifest.json" />
@@ -59,7 +59,7 @@
         <div class="flex items-center gap-2.5">
           <div id="brand-icon" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"></div>
           <div>
-            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v10.5</span></div>
+            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.0</span></div>
             <div id="header-stamp" class="text-[11px] font-semibold opacity-60 tabular leading-tight">종가 기준</div>
           </div>
         </div>
@@ -69,13 +69,14 @@
           <button id="btn-theme-toggle" class="px-2.5 py-1.5 rounded-full text-xs font-extrabold transition-colors" aria-label="테마 전환">다크</button>
         </div>
       </div>
-      <!-- Main 4 Tabs -->
+      <!-- Main 5 Tabs -->
       <div class="max-w-lg mx-auto px-4 pb-3">
-        <div class="grid grid-cols-4 gap-1.5" role="tablist">
-          <button data-tab="KOSPI" class="main-tab py-2 rounded-xl text-xs font-extrabold transition-colors">코스피</button>
-          <button data-tab="KOSDAQ" class="main-tab py-2 rounded-xl text-xs font-extrabold transition-colors">코스닥</button>
-          <button data-tab="NASDAQ" class="main-tab py-2 rounded-xl text-xs font-extrabold transition-colors">나스닥</button>
-          <button data-tab="STOCK" class="main-tab py-2 rounded-xl text-xs font-extrabold transition-colors">종목 관측</button>
+        <div class="grid grid-cols-5 gap-1" role="tablist">
+          <button data-tab="KOSPI" class="main-tab py-2 rounded-xl text-[11.5px] font-extrabold transition-colors">코스피</button>
+          <button data-tab="KOSDAQ" class="main-tab py-2 rounded-xl text-[11.5px] font-extrabold transition-colors">코스닥</button>
+          <button data-tab="NASDAQ" class="main-tab py-2 rounded-xl text-[11.5px] font-extrabold transition-colors">나스닥</button>
+          <button data-tab="STOCK" class="main-tab py-2 rounded-xl text-[11.5px] font-extrabold transition-colors">종목</button>
+          <button data-tab="PICKS" class="main-tab py-2 rounded-xl text-[11.5px] font-extrabold transition-colors">✨ 추천</button>
         </div>
       </div>
     </header>
@@ -102,6 +103,9 @@
         </div>
         <div id="scan-result-box" class="hidden rounded-[22px] p-3 space-y-2 transition-colors"></div>
       </section>
+
+      <!-- Daily Diverse Stock Picks View (Visible only on PICKS tab) -->
+      <section id="picks-view" class="hidden space-y-3"></section>
 
       <!-- Soft Pastel Hero Card -->
       <section id="hero-card" class="rounded-[28px] p-5 transition-all duration-200">
@@ -178,7 +182,7 @@
       <section id="context-panel" class="rounded-[24px] p-4 transition-colors duration-200"></section>
 
       <!-- Collapsible Detailed Drawer (All Secondary Features Safely Tucked Inside) -->
-      <section>
+      <section id="drawer-section">
         <button id="btn-drawer-toggle" class="w-full py-3.5 px-4 rounded-2xl text-xs font-extrabold flex items-center justify-between transition-colors">
           <span>상세 분석 · 선물 · 뉴스 · 시뮬레이터 · 검증</span>
           <span id="drawer-arrow" class="text-sm transition-transform duration-200">▾</span>
@@ -204,7 +208,7 @@
 
   <script>if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}</script>
   <script src="data.js"></script>
-  <script src="model.js?v=1050"></script>
-  <script src="app.js?v=1050"></script>
+  <script src="model.js?v=1100"></script>
+  <script src="app.js?v=1100"></script>
 </body>
 </html>

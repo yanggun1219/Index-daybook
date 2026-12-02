@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""
+오늘의 추천 종목 (전종목 스캔 · 섹터/컨셉 분산 TOP 5)
+- 코스피 + 코스닥 전종목(~2,600개) 실시간 수집 후 유동성/안전 필터 적용
+- 4가지 서로 다른 컨셉(조용한 매집 / 외인·기관 쌍끌이 / 추세 돌파 / 눌림목 반등)으로 채점
+- 동일 업종·동일 컨셉 중복을 피해서 아침 프리장 전 확인할 1~2일 단기 스윙 TOP 5 선별
+"""
+
+import json
+import math
+import os
+import re
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone, timedelta
+
+KST = timezone(timedelta(hours=9))
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Referer": "https://m.stock.naver.com/",
+}
+SKIP_NAME_RE = re.compile(
+    r"(KODEX|TIGER|ACE|RISE|SOL|KBSTAR|PLUS|HANARO|ARIRANG|KOSEF|TIMEFOLIO|KIWOOM|WON|ETN|스팩|SPAC|리츠|인버스|레버리지|선물|채권|우$|우B$|우C$)",
+    re.IGNORECASE,
+)
+
+
+def fetch_json(url: str, timeout: float = 6.0):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def fetch_text(url: str, timeout: float = 6.0) -> str:
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def parse_num(val, default=0.0):
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return float(val) if math.isfinite(val) else default
+    s = str(val).replace(",", "").replace("%", "").strip()
+    if not s or s == "-":
+        return default
+    try:
+        v = float(s)
+        return v if math.isfinite(v) else default
+    except ValueError:
+        return default
+
+
+def fetch_all_kr_stocks():
+    """네이버 모바일 시총 API로 코스피·코스닥 전종목 수집"""
+    all_items = []
+    for market in ("KOSPI", "KOSDAQ"):
+        page = 1
+        while page <= 30:
+            url = f"https://m.stock.naver.com/api/stocks/marketValue/{market}?page={page}&pageSize=100"
+            try:
+                data = fetch_json(url, timeout=8.0)
+            except Exception:
+                break
+            stocks = data.get("stocks") or []
+            if not stocks:
+                break
+            for st in stocks:
+                code = str(st.get("itemCode") or "").strip()
+                name = str(st.get("stockName") or "").strip()
+                if not re.fullmatch(r"\d{6}", code) or not name:
+                    continue
+                if SKIP_NAME_RE.search(name):
+                    continue
+                close_p = parse_num(st.get("closePrice"))
+                pct = parse_num(st.get("fluctuationsRatio"))
+                vol = parse_num(st.get("accumulatedTradingVolume"))
+                tr_val_mil = parse_num(st.get("accumulatedTradingValue"))  # 백만원 단위
+                if close_p < 2000 or vol <= 0:
+                    continue
+                tr_eok = tr_val_mil / 100.0 if tr_val_mil > 0 else (close_p * vol) / 1e8
+                all_items.append({
+                    "code": code,
+                    "name": name,
+                    "market": market,
+                    "price": close_p,
+                    "pct": pct,
+                    "volume": vol,
+                    "tr_eok": tr_eok,
+                })
+            if len(stocks) < 100:
+                break
+            page += 1
+    return all_items
+
+
+def fetch_stock_detail(item):
+    """후보 종목의 일봉(70일) + 업종 + 최근 외인/기관 수급 조회"""
+    code = item["code"]
+    # 1) 일봉 조회 (네이버 차트 siseJson)
+    rows = []
+    try:
+        end_dt = datetime.now(KST).strftime("%Y%m%d")
+        chart_url = f"https://api.finance.naver.com/siseJson.naver?symbol={code}&requestType=1&startTime=20250101&endTime={end_dt}&timeframe=day"
+        raw = fetch_text(chart_url, timeout=7.0)
+        # JS-like array cleanup
+        cleaned = raw.replace("'", '"').strip()
+        parsed = json.loads(cleaned)
+        for r in parsed[1:]:
+            if not isinstance(r, list) or len(r) < 6:
+                continue
+            dt, o, h, l, c, v = str(r[0]).strip(), parse_num(r[1]), parse_num(r[2]), parse_num(r[3]), parse_num(r[4]), parse_num(r[5])
+            if c > 0 and v >= 0:
+                rows.append((dt, o, h, l, c, v))
+    except Exception:
+        return None
+
+    if len(rows) < 25:
+        return None
+
+    # 2) 업종 및 최근 외인/기관 수급 (네이버 모바일 integration)
+    sector = "기타"
+    frgn_3d = 0
+    orgn_3d = 0
+    try:
+        integ = fetch_json(f"https://m.stock.naver.com/api/stock/{code}/integration", timeout=6.0)
+        infos = integ.get("totalInfos") or []
+        for inf in infos:
+            if inf.get("code") == "industryGroupKor" and inf.get("value"):
+                sector = str(inf["value"]).strip()
+        # 업종 필드 다른 위치 확인
+        if sector == "기타" and integ.get("industryCompareInfo"):
+            ic = integ["industryCompareInfo"]
+            if isinstance(ic, list) and ic and ic[0].get("industryName"):
+                sector = str(ic[0]["industryName"]).strip()
+        deal = integ.get("dealTrendInfos") or []
+        for d in deal[:3]:
+            frgn_3d += parse_num(d.get("foreignerPureBuyQuant"))
+            orgn_3d += parse_num(d.get("organPureBuyQuant"))
+    except Exception:
+        pass
+
+    return {
+        **item,
+        "sector": normalize_sector(sector),
+        "raw_sector": sector,
+        "rows": rows[-65:],
+        "frgn_3d": frgn_3d,
+        "orgn_3d": orgn_3d,
+    }
+
+
+def normalize_sector(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s or s == "기타":
+        return "기타"
+    mapping = [
+        ("반도체", "반도체"),
+        ("전자", "전기전자"),
+        ("전기", "전력·전기"),
+        ("제약", "바이오·제약"),
+        ("바이오", "바이오·제약"),
+        ("생명", "바이오·제약"),
+        ("자동차", "자동차·부품"),
+        ("조선", "조선·기계"),
+        ("기계", "조선·기계"),
+        ("방산", "방산·우주"),
+        ("항공", "방산·우주"),
+        ("화학", "화학·소재"),
+        ("소재", "화학·소재"),
+        ("철강", "철강·금속"),
+        ("은행", "금융"),
+        ("증권", "금융"),
+        ("보험", "금융"),
+        ("금융", "금융"),
+        ("소프트웨어", "IT·플랫폼"),
+        ("게임", "IT·플랫폼"),
+        ("인터넷", "IT·플랫폼"),
+        ("통신", "IT·플랫폼"),
+        ("엔터", "미디어·엔터"),
+        ("미디어", "미디어·엔터"),
+        ("건설", "건설·인프라"),
+        ("식품", "음식료·소비재"),
+        ("화장품", "음식료·소비재"),
+        ("유통", "음식료·소비재"),
+    ]
+    for kw, grp in mapping:
+        if kw in s:
+            return grp
+    return s[:10]
+
+
+def score_candidate(det):
+    """4가지 서로 다른 단기 스윙(1~2일) 컨셉으로 평가해 최고 컨셉 및 추천 이유 산출"""
+    rows = det["rows"]
+    closes = [r[4] for r in rows]
+    highs = [r[2] for r in rows]
+    lows = [r[3] for r in rows]
+    opens = [r[1] for r in rows]
+    vols = [r[5] for r in rows]
+
+    cur = closes[-1]
+    prev = closes[-2]
+    day_pct = ((cur / prev) - 1.0) * 100.0 if prev > 0 else det["pct"]
+    ma5 = sum(closes[-5:]) / 5.0
+    ma20 = sum(closes[-20:]) / 20.0
+    ma60 = sum(closes[-min(60, len(closes)):]) / min(60, len(closes))
+    avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
+    vol_ratio = vols[-1] / avg_vol20 if avg_vol20 > 0 else 1.0
+
+    hi20 = max(highs[-21:-1]) if len(highs) >= 21 else max(highs[:-1])
+    hi60 = max(highs[-min(60, len(highs)):])
+    dd60 = ((cur / hi60) - 1.0) * 100.0 if hi60 > 0 else 0.0
+    ret5 = ((cur / closes[-6]) - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] > 0 else 0.0
+
+    # 최근 10일 내 매집봉(거래량 >= 2.5배 & 변동 -1.5%~+4.5%) 여부도 함께 탐색
+    accum_day_ratio = 0.0
+    accum_day_pct = 0.0
+    for idx in range(max(1, len(rows) - 5), len(rows)):
+        base_v = sum(vols[max(0, idx - 20):idx]) / max(1, min(20, idx))
+        vr = vols[idx] / base_v if base_v > 0 else 1.0
+        dp = ((closes[idx] / closes[idx - 1]) - 1.0) * 100.0 if closes[idx - 1] > 0 else 0.0
+        if vr >= 2.5 and -1.5 <= dp <= 4.5 and vr > accum_day_ratio:
+            accum_day_ratio = vr
+            accum_day_pct = dp
+
+    frgn_3d = det["frgn_3d"]
+    orgn_3d = det["orgn_3d"]
+    both_buy = frgn_3d > 0 and orgn_3d > 0
+    any_inst_buy = (frgn_3d + orgn_3d) > 0
+
+    # 너무 급등(+16% 이상)하거나 20일 대비 과열(+28% 이상)은 제외
+    if day_pct > 16.0 or day_pct < -6.0:
+        return None
+    if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 28.0:
+        return None
+
+    concepts = []
+
+    # 1) 조용한 매집형 (거래량 급증 + 주가 안정 + 수급 동반)
+    if accum_day_ratio >= 2.5 and dd60 >= -25.0:
+        sc = 54.0 + min(22.0, (accum_day_ratio - 2.0) * 6.5)
+        if both_buy:
+            sc += 14.0
+        elif any_inst_buy:
+            sc += 7.0
+        if cur >= ma20:
+            sc += 5.0
+        if -12.0 <= dd60 <= -2.0:
+            sc += 4.0  # 고점 과열 아님
+        reasons = [
+            f"최근 거래량 평소 대비 {accum_day_ratio:.1f}배 급증에도 주가 {accum_day_pct:+.1f}%로 매물 소화",
+            "외인·기관 동반 순매수로 저가 매수 유입" if both_buy else ("기관성 수급 플러스 유지" if any_inst_buy else "대량 손바뀜 후 가격 안정"),
+            f"60일 고점 대비 {dd60:+.1f}% 위치로 부담 적은 자리",
+        ]
+        concepts.append(("조용한 매집", sc, reasons))
+
+    # 2) 외인·기관 쌍끌이형
+    if both_buy and cur >= ma20 * 0.98:
+        sc = 56.0 + min(18.0, math.log10(max(10.0, frgn_3d + orgn_3d)) * 3.2)
+        if vol_ratio >= 1.3:
+            sc += 8.0
+        if cur > ma20 > ma60:
+            sc += 8.0
+        reasons = [
+            f"최근 3일 외국인({frgn_3d:+,.0f}주)·기관({orgn_3d:+,.0f}주) 동반 순매수",
+            f"거래대금 {det['tr_eok']:,.0f}억 유입 · 20일선 상회 흐름",
+            "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성",
+        ]
+        concepts.append(("외인·기관 쌍끌이", sc, reasons))
+
+    # 3) 추세 돌파형
+    if cur > ma20 and ma20 >= ma60 * 0.99 and hi20 > 0 and cur >= hi20 * 0.99 and 1.5 <= day_pct <= 11.0 and vol_ratio >= 1.5:
+        sc = 55.0 + min(18.0, vol_ratio * 4.5) + min(12.0, day_pct * 1.3)
+        if any_inst_buy:
+            sc += 9.0
+        reasons = [
+            f"20일 전고점({hi20:,.0f}원) 돌파 시도 · 거래량 {vol_ratio:.1f}배 동반",
+            f"거래대금 {det['tr_eok']:,.0f}억으로 시장 자금 집중",
+            "외인·기관 수급 뒷받침으로 추가 슈팅 여력" if any_inst_buy else "단기 모멘텀 강해 익일 갭상승 노림수",
+        ]
+        concepts.append(("추세 돌파", sc, reasons))
+
+    # 4) 눌림목 반등형
+    if cur > ma60 and ma20 > ma60 and -7.0 <= ret5 <= 1.0 and 0.5 <= day_pct <= 7.0 and cur >= opens[-1]:
+        sc = 54.0 + min(15.0, day_pct * 2.2)
+        if abs((cur / ma20) - 1.0) <= 0.035:
+            sc += 12.0
+        if any_inst_buy:
+            sc += 10.0
+        reasons = [
+            f"상승 추세(20일>60일) 중 5일 조정({ret5:+.1f}%) 뒤 반등 양봉 출현",
+            f"20일 이동평균선({ma20:,.0f}원) 지지 확인",
+            "눌림 구간에서 수급 재유입으로 손익비 양호" if any_inst_buy else "단기 과열 식힌 뒤 재출발 구간",
+        ]
+        concepts.append(("눌림목 반등", sc, reasons))
+
+    if not concepts:
+        return None
+
+    concepts.sort(key=lambda x: x[1], reverse=True)
+    best_concept, raw_score, reasons = concepts[0]
+    score = int(max(45, min(96, round(raw_score))))
+
+    # 진입/목표/손절가 계산 (1~2일 단기 스윙 기준)
+    atr_like = sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-10:] if r[4] > 0) / 10.0
+    vol_pct = max(2.2, min(5.5, atr_like))
+    entry_ref = round(cur)
+    target_price = round(cur * (1.0 + min(0.075, max(0.032, vol_pct * 1.25 / 100.0))))
+    stop_price = round(max(lows[-1] * 0.985, cur * (1.0 - min(0.045, max(0.025, vol_pct * 0.9 / 100.0)))))
+
+    return {
+        "all_concepts": [{"concept": c[0], "score": int(max(45, min(96, round(c[1])))), "reasons": c[2][:3]} for c in concepts],
+        "code": det["code"],
+        "name": det["name"],
+        "market": det["market"],
+        "sector": det["sector"],
+        "concept": best_concept,
+        "score": score,
+        "price": int(round(cur)),
+        "pct": round(day_pct, 2),
+        "tr_eok": int(round(det["tr_eok"])),
+        "vol_ratio": round(vol_ratio, 2),
+        "entry_price": int(entry_ref),
+        "target_price": int(target_price),
+        "target_pct": round(((target_price / entry_ref) - 1.0) * 100.0, 1),
+        "stop_price": int(stop_price),
+        "stop_pct": round(((stop_price / entry_ref) - 1.0) * 100.0, 1),
+        "reasons": reasons[:3],
+    }
+
+
+def pick_diverse_top5(scored):
+    """섹터와 컨셉이 최대한 겹치지 않게 TOP 5 선별 (1종목 다중 컨셉 중 미사용 컨셉 우선 매칭)"""
+    ordered = sorted(scored, key=lambda x: x["score"], reverse=True)
+    chosen = []
+    chosen_codes = set()
+    used_sectors = set()
+    used_concepts = {}
+
+    def apply_concept(item, c_obj):
+        out = dict(item)
+        out["concept"] = c_obj["concept"]
+        out["score"] = c_obj["score"]
+        out["reasons"] = c_obj["reasons"]
+        out.pop("all_concepts", None)
+        return out
+
+    # 1패스: 업종 중복 금지 + 컨셉당 1개 우선 (다양성 극대화)
+    for item in ordered:
+        sec = item["sector"]
+        if sec != "기타" and sec in used_sectors:
+            continue
+        c_list = item.get("all_concepts") or [{"concept": item["concept"], "score": item["score"], "reasons": item["reasons"]}]
+        fresh_c = [c for c in c_list if used_concepts.get(c["concept"], 0) == 0 and c["score"] >= item["score"] - 10]
+        pick_c = fresh_c[0] if fresh_c else (c_list[0] if used_concepts.get(c_list[0]["concept"], 0) < 2 else None)
+        if not pick_c:
+            continue
+        chosen.append(apply_concept(item, pick_c))
+        chosen_codes.add(item["code"])
+        if sec != "기타":
+            used_sectors.add(sec)
+        used_concepts[pick_c["concept"]] = used_concepts.get(pick_c["concept"], 0) + 1
+        if len(chosen) >= 5:
+            return chosen
+
+    # 2패스: 아직 안 뽑힌 업종 우선 보충 (컨셉 제한 완화)
+    for item in ordered:
+        if item["code"] in chosen_codes:
+            continue
+        sec = item["sector"]
+        if sec != "기타" and sec in used_sectors:
+            continue
+        c_list = item.get("all_concepts") or [{"concept": item["concept"], "score": item["score"], "reasons": item["reasons"]}]
+        chosen.append(apply_concept(item, c_list[0]))
+        chosen_codes.add(item["code"])
+        if sec != "기타":
+            used_sectors.add(sec)
+        if len(chosen) >= 5:
+            return chosen
+
+    # 3패스: 최종 점수순 보충
+    for item in ordered:
+        if item["code"] in chosen_codes:
+            continue
+        out = dict(item)
+        out.pop("all_concepts", None)
+        chosen.append(out)
+        chosen_codes.add(item["code"])
+        if len(chosen) >= 5:
+            break
+    return chosen
+
+
+def evaluate_previous_picks(prev_data, all_stocks_map):
+    """직전 추천 종목들의 실제 수익률 업데이트"""
+    if not isinstance(prev_data, dict):
+        return []
+    prev_picks = prev_data.get("picks") or []
+    prev_date = prev_data.get("scan_date") or ""
+    today_date = datetime.now(KST).strftime("%Y-%m-%d")
+    if not prev_picks:
+        return []
+
+    history = list(prev_data.get("history") or [])
+    if prev_date and prev_date != today_date:
+        evaluated = []
+        for p in prev_picks:
+            cur_info = all_stocks_map.get(p.get("code"))
+            cur_p = cur_info["price"] if cur_info else p.get("price")
+            base_p = p.get("price") or 1
+            ret = round(((cur_p / base_p) - 1.0) * 100.0, 2) if cur_p and base_p else 0.0
+            evaluated.append({
+                "date": prev_date,
+                "name": p.get("name"),
+                "code": p.get("code"),
+                "concept": p.get("concept"),
+                "sector": p.get("sector"),
+                "entry": int(base_p),
+                "close": int(cur_p) if cur_p else int(base_p),
+                "ret_pct": ret,
+            })
+        history = (evaluated + history)[:25]
+    return history
+
+
+def main():
+    out_path = os.environ.get("PICKS_OUT_PATH", "picks.json")
+    prev_data = None
+    if os.path.isfile(out_path):
+        try:
+            with open(out_path, "r", encoding="utf-8") as f:
+                prev_data = json.load(f)
+        except Exception:
+            prev_data = None
+
+    print("[1/3] Fetching KOSPI + KOSDAQ all stocks...")
+    all_stocks = fetch_all_kr_stocks()
+    print(f"      Total liquid stocks fetched: {len(all_stocks)}")
+    all_map = {s["code"]: s for s in all_stocks}
+
+    # 1차 후보군 압축 (~70종목): 거래대금 상위 45 + 등락 적정 모멘텀 상위 35 (유동성 30억 이상)
+    liquid = [s for s in all_stocks if s["tr_eok"] >= 30.0 and -6.0 <= s["pct"] <= 16.0]
+    by_tr = sorted(liquid, key=lambda x: x["tr_eok"], reverse=True)[:45]
+    by_mom = sorted(
+        [s for s in liquid if s["tr_eok"] >= 50.0 and 0.0 <= s["pct"] <= 10.0],
+        key=lambda x: x["tr_eok"] * (1.0 + max(0.0, 4.0 - abs(x["pct"] - 2.0))),
+        reverse=True,
+    )[:35]
+
+    cand_map = {}
+    for s in by_tr + by_mom:
+        cand_map[s["code"]] = s
+    candidates = list(cand_map.values())[:75]
+    print(f"[2/3] Deep scanning {len(candidates)} candidates...")
+
+    details = []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(fetch_stock_detail, c) for c in candidates]
+        for f in as_completed(futs):
+            res = f.result()
+            if res:
+                details.append(res)
+
+    scored = []
+    for d in details:
+        sc = score_candidate(d)
+        if sc:
+            scored.append(sc)
+
+    top5 = pick_diverse_top5(scored)
+    history = evaluate_previous_picks(prev_data, all_map)
+
+    now_kst = datetime.now(KST)
+    payload = {
+        "scan_date": now_kst.strftime("%Y-%m-%d"),
+        "updated_kst": now_kst.strftime("%Y-%m-%d %H:%M KST"),
+        "universe_count": len(all_stocks),
+        "candidate_count": len(details),
+        "qualified_count": len(scored),
+        "picks": top5,
+        "history": history,
+    }
+
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print(f"[3/3] Saved {len(top5)} diverse picks to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
