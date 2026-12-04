@@ -1,0 +1,32 @@
+name: Daily US Stock Picks (06:40 KST)
+
+on:
+  schedule:
+    # 화~토 06:40 KST (UTC 월~금 21:40, 미국 정규장 마감 직후)
+    - cron: '40 21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan-us:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run US Short-Squeeze & Momentum Scanner
+        run: python3 scanner/scan_us_all.py
+
+      - name: Commit and push picks-us.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add picks-us.json
+          git diff --staged --quiet || (git commit -m "Update daily picks-us.json" && git push)
