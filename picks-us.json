@@ -1,0 +1,35 @@
+{
+  "scan_date": "2026-12-05",
+  "updated_kst": "초기 샘플 데이터 (Actions에서 Daily US Stock Picks를 실행하면 자동 갱신됩니다)",
+  "universe_count": 102,
+  "qualified_count": 14,
+  "is_sample": true,
+  "picks": [
+    {
+      "code": "PLTR",
+      "name": "팔란티어",
+      "market": "US",
+      "currency": "USD",
+      "sector": "빅테크·SW",
+      "concept": "숏스퀴즈 초입",
+      "score": 86,
+      "price": 68.5,
+      "pct": 5.4,
+      "tr_mil": 4120,
+      "vol_ratio": 2.3,
+      "short_pct": 14.2,
+      "short_ratio": 4.1,
+      "entry_price": 68.5,
+      "target_price": 72.9,
+      "target_pct": 6.4,
+      "stop_price": 65.4,
+      "stop_pct": -4.5,
+      "reasons": [
+        "유통주식 대비 공매도 14.2% · 상환일수 4.1일",
+        "거래량 평소 대비 2.3배 터지며 +5.4% 양봉 반등",
+        "단기 이평선(5일선) 돌파로 숏 포지션 손절·환매수 자극"
+      ]
+    }
+  ],
+  "history": []
+}

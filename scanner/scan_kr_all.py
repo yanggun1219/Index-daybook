@@ -54,6 +54,48 @@ def parse_num(val, default=0.0):
         return default
 
 
+
+def fetch_krx_short_balance_map():
+    """KRX 공매도 잔고 상위 종목 비중(%) 맵 조회 (T-2 기준, 차단/오류 시 빈 맵 폴백)"""
+    out = {}
+    url = "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd"
+    now_kst = datetime.now(KST)
+    # T-2 ~ T-5 영업일 중 최근 공시일 탐색
+    for delta_days in (2, 3, 4, 5):
+        dt = (now_kst - timedelta(days=delta_days)).strftime("%Y%m%d")
+        for mkt_id in ("STK", "KSQ"):
+            try:
+                body = urllib.parse.urlencode({
+                    "bld": "dbms/MDC/STAT/srt/MDCSTAT30101",
+                    "trdDd": dt,
+                    "mktId": mkt_id,
+                    "share": "1",
+                    "money": "1",
+                    "csvxls_isNo": "false",
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=body,
+                    headers={
+                        "User-Agent": HEADERS["User-Agent"],
+                        "Referer": "https://data.krx.co.kr/contents/MDC/STAT/standard/MDCSTAT30101.jsp",
+                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    j = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                rows = j.get("OutBlock_1") or []
+                for r in rows:
+                    code = str(r.get("ISU_SRT_CD") or "").strip()
+                    ratio = parse_num(r.get("BAL_RTO"))
+                    if re.fullmatch(r"\d{6}", code) and ratio > 0:
+                        out[code] = ratio
+            except Exception:
+                continue
+        if out:
+            break
+    return out
+
 def fetch_all_kr_stocks():
     """네이버 모바일 시총 API로 코스피·코스닥 전종목 수집"""
     all_items = []
@@ -79,7 +121,7 @@ def fetch_all_kr_stocks():
                 pct = parse_num(st.get("fluctuationsRatio"))
                 vol = parse_num(st.get("accumulatedTradingVolume"))
                 tr_val_mil = parse_num(st.get("accumulatedTradingValue"))  # 백만원 단위
-                if close_p < 2000 or vol <= 0:
+                if close_p < 2000:
                     continue
                 tr_eok = tr_val_mil / 100.0 if tr_val_mil > 0 else (close_p * vol) / 1e8
                 all_items.append({
@@ -125,13 +167,15 @@ def fetch_stock_detail(item):
     sector = "기타"
     frgn_3d = 0
     orgn_3d = 0
+    frgn_d0 = 0
+    frgn_prev = 0
+    frgn_sell_days = 0
     try:
         integ = fetch_json(f"https://m.stock.naver.com/api/stock/{code}/integration", timeout=6.0)
         infos = integ.get("totalInfos") or []
         for inf in infos:
             if inf.get("code") == "industryGroupKor" and inf.get("value"):
                 sector = str(inf["value"]).strip()
-        # 업종 필드 다른 위치 확인
         if sector == "기타" and integ.get("industryCompareInfo"):
             ic = integ["industryCompareInfo"]
             if isinstance(ic, list) and ic and ic[0].get("industryName"):
@@ -140,16 +184,29 @@ def fetch_stock_detail(item):
         for d in deal[:3]:
             frgn_3d += parse_num(d.get("foreignerPureBuyQuant"))
             orgn_3d += parse_num(d.get("organPureBuyQuant"))
+        if deal:
+            frgn_d0 = parse_num(deal[0].get("foreignerPureBuyQuant"))
+            for d in deal[1:5]:
+                fv = parse_num(d.get("foreignerPureBuyQuant"))
+                frgn_prev += fv
+                if fv < 0:
+                    frgn_sell_days += 1
     except Exception:
         pass
 
+    last_c, last_v = rows[-1][4], rows[-1][5]
+    eff_tr_eok = item["tr_eok"] if item["tr_eok"] > 0 else (last_c * last_v) / 1e8
     return {
         **item,
+        "tr_eok": eff_tr_eok,
         "sector": normalize_sector(sector),
         "raw_sector": sector,
         "rows": rows[-65:],
         "frgn_3d": frgn_3d,
         "orgn_3d": orgn_3d,
+        "frgn_d0": frgn_d0,
+        "frgn_prev": frgn_prev,
+        "frgn_sell_days": frgn_sell_days,
     }
 
 
@@ -298,6 +355,37 @@ def score_candidate(det):
         ]
         concepts.append(("눌림목 반등", sc, reasons))
 
+    # 5) 숏커버링 초입형 (낙폭 과대 + 외국인 매도→대량 순매수 급반전 + 거래량 동반 반등 양봉 + 공매도 잔고 보너스)
+    frgn_d0 = det.get("frgn_d0", 0)
+    frgn_prev = det.get("frgn_prev", 0)
+    frgn_sell_days = det.get("frgn_sell_days", 0)
+    short_ratio = det.get("short_ratio", 0.0)
+    ret20 = ((cur / closes[-21]) - 1.0) * 100.0 if len(closes) >= 21 and closes[-21] > 0 else 0.0
+    if (
+        dd60 <= -10.0
+        and day_pct >= 2.0
+        and cur >= opens[-1]
+        and cur >= ma5
+        and vol_ratio >= 1.4
+        and frgn_d0 > 0
+        and (frgn_prev < 0 or short_ratio >= 0.8)
+    ):
+        sc = 56.0 + min(14.0, day_pct * 1.5) + min(12.0, (vol_ratio - 1.0) * 5.0)
+        if frgn_sell_days >= 2 and frgn_prev < 0:
+            sc += 10.0
+        if short_ratio >= 1.0:
+            sc += min(12.0, short_ratio * 3.5)
+        elif ret20 <= -6.0:
+            sc += 5.0
+        reasons = [
+            (f"공매도 잔고 비중 {short_ratio:.2f}% · 60일 고점 대비 {dd60:+.1f}% 낙폭 구간"
+             if short_ratio >= 0.5
+             else f"60일 고점 대비 {dd60:+.1f}% · 20일 {ret20:+.1f}% 낙폭 과대 구간"),
+            f"매도 우위({frgn_sell_days}일 매도)였던 외국인이 오늘 {frgn_d0:+,.0f}주 순매수 급반전",
+            f"거래량 {vol_ratio:.1f}배 동반 반등({day_pct:+.1f}%)으로 5일선 돌파 · 숏 환매수 자극",
+        ]
+        concepts.append(("숏커버링 초입", sc, reasons))
+
     if not concepts:
         return None
 
@@ -406,7 +494,9 @@ def evaluate_previous_picks(prev_data, all_stocks_map):
         return []
 
     history = list(prev_data.get("history") or [])
-    if prev_date and prev_date != today_date:
+    now_kst = datetime.now(KST)
+    after_close = (now_kst.hour * 60 + now_kst.minute) >= (15 * 60 + 25)
+    if prev_date and prev_date != today_date and after_close and all_stocks_map:
         evaluated = []
         for p in prev_picks:
             cur_info = all_stocks_map.get(p.get("code"))
@@ -442,20 +532,34 @@ def main():
     print(f"      Total liquid stocks fetched: {len(all_stocks)}")
     all_map = {s["code"]: s for s in all_stocks}
 
-    # 1차 후보군 압축 (~70종목): 거래대금 상위 45 + 등락 적정 모멘텀 상위 35 (유동성 30억 이상)
+    if not all_stocks:
+        print("[WARN] 전종목 조회 0건 — 기존 picks.json을 유지합니다.")
+        return
+
+    # 1차 후보군 압축 (~75종목): 정규장/장마감엔 거래대금 30억 이상, 장전 거래량 리셋(08:00~09:00) 시 시총 상위 75종목 자동 폴백
     liquid = [s for s in all_stocks if s["tr_eok"] >= 30.0 and -6.0 <= s["pct"] <= 16.0]
-    by_tr = sorted(liquid, key=lambda x: x["tr_eok"], reverse=True)[:45]
-    by_mom = sorted(
-        [s for s in liquid if s["tr_eok"] >= 50.0 and 0.0 <= s["pct"] <= 10.0],
-        key=lambda x: x["tr_eok"] * (1.0 + max(0.0, 4.0 - abs(x["pct"] - 2.0))),
-        reverse=True,
-    )[:35]
+    if len(liquid) < 20:
+        print("[INFO] 개장 전 거래량 리셋 감지 — 시총 상위 75종목 기준으로 일봉 스캔합니다.")
+        by_tr = all_stocks[:75]
+        by_mom = []
+    else:
+        by_tr = sorted(liquid, key=lambda x: x["tr_eok"], reverse=True)[:45]
+        by_mom = sorted(
+            [s for s in liquid if s["tr_eok"] >= 50.0 and 0.0 <= s["pct"] <= 10.0],
+            key=lambda x: x["tr_eok"] * (1.0 + max(0.0, 4.0 - abs(x["pct"] - 2.0))),
+            reverse=True,
+        )[:35]
 
     cand_map = {}
     for s in by_tr + by_mom:
         cand_map[s["code"]] = s
     candidates = list(cand_map.values())[:75]
     print(f"[2/3] Deep scanning {len(candidates)} candidates...")
+
+    short_map = fetch_krx_short_balance_map()
+    print(f"      KRX short balance entries: {len(short_map)}")
+    for c in candidates:
+        c["short_ratio"] = short_map.get(c["code"], 0.0)
 
     details = []
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -472,6 +576,9 @@ def main():
             scored.append(sc)
 
     top5 = pick_diverse_top5(scored)
+    if not top5:
+        print("[WARN] 조건 통과 종목 0건 — 기존 picks.json을 덮어쓰지 않고 유지합니다.")
+        return
     history = evaluate_previous_picks(prev_data, all_map)
 
     now_kst = datetime.now(KST)

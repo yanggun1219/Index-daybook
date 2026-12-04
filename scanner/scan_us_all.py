@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""
+미국장 오늘의 추천 종목 (숏스퀴즈 · 추세돌파 · 매집 · 눌림목 TOP 5)
+- 나스닥100 · S&P500 · 고공매도 인기 테마주 ~110종목 스캔
+- Yahoo Finance 65일 일봉 + 공매도 비중(shortPercentOfFloat) · 상환일수(Days to Cover) 조회
+- 동일 섹터 중복 없이 1~3일 단기 스윙/숏스퀴즈 TOP 5 선별 -> picks-us.json 저장
+"""
+
+import json
+import math
+import os
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone, timedelta
+
+KST = timezone(timedelta(hours=9))
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+}
+
+# 섹터가 고르게 분산된 미국 유동성 상위 + 고공매도 테마주 ~105종목 유니버스
+US_UNIVERSE = [
+    # 반도체·AI
+    ("NVDA", "엔비디아", "반도체·AI"), ("AMD", "AMD", "반도체·AI"), ("MU", "마이크론", "반도체·AI"),
+    ("AVGO", "브로드컴", "반도체·AI"), ("TSM", "TSMC", "반도체·AI"), ("INTC", "인텔", "반도체·AI"),
+    ("SMCI", "슈퍼마이크로", "반도체·AI"), ("ARM", "ARM", "반도체·AI"), ("MRVL", "마벨테크놀로지", "반도체·AI"),
+    ("QCOM", "퀄컴", "반도체·AI"), ("ASML", "ASML", "반도체·AI"), ("AMAT", "어플라이드머티리얼즈", "반도체·AI"),
+    ("LRCX", "램리서치", "반도체·AI"), ("KLAC", "KLA", "반도체·AI"), ("ON", "온세미컨덕터", "반도체·AI"),
+    ("SOUN", "사운드하운드AI", "반도체·AI"), ("BBAI", "빅베어AI", "반도체·AI"),
+    # 빅테크·클라우드·소프트웨어
+    ("AAPL", "애플", "빅테크·SW"), ("MSFT", "마이크로소프트", "빅테크·SW"), ("GOOGL", "알파벳A", "빅테크·SW"),
+    ("AMZN", "아마존", "빅테크·SW"), ("META", "메타", "빅테크·SW"), ("PLTR", "팔란티어", "빅테크·SW"),
+    ("NFLX", "넷플릭스", "빅테크·SW"), ("CRM", "세일즈포스", "빅테크·SW"), ("ORCL", "오라클", "빅테크·SW"),
+    ("NOW", "서비스나우", "빅테크·SW"), ("CRWD", "크라우드스트라이크", "빅테크·SW"), ("PANW", "팔로알토", "빅테크·SW"),
+    ("SNOW", "스노우플레이크", "빅테크·SW"), ("NET", "클라우드플레어", "빅테크·SW"), ("APP", "앱러빈", "빅테크·SW"),
+    ("RDDT", "레딧", "빅테크·SW"), ("AI", "C3.ai", "빅테크·SW"), ("PATH", "유아이패스", "빅테크·SW"),
+    # 전기차·자율주행·로봇·우주
+    ("TSLA", "테슬라", "EV·로봇·우주"), ("RIVN", "리비안", "EV·로봇·우주"), ("LCID", "루시드", "EV·로봇·우주"),
+    ("NIO", "니오", "EV·로봇·우주"), ("XPEV", "샤오펑", "EV·로봇·우주"), ("RKLB", "로켓랩", "EV·로봇·우주"),
+    ("ASTS", "AST스페이스모바일", "EV·로봇·우주"), ("LUNR", "인튜이티브머신스", "EV·로봇·우주"),
+    ("JOBY", "조비에비에이션", "EV·로봇·우주"), ("ACHR", "아처에비에이션", "EV·로봇·우주"),
+    ("IONQ", "아이온큐", "양자·첨단"), ("RGTI", "리게티컴퓨팅", "양자·첨단"), ("QBTS", "디웨이브퀀텀", "양자·첨단"),
+    ("QUBT", "퀀텀컴퓨팅", "양자·첨단"),
+    # 크립토·핀테크·금융
+    ("MSTR", "스트래티지", "크립토·핀테크"), ("COIN", "코인베이스", "크립토·핀테크"), ("HOOD", "로빈후드", "크립토·핀테크"),
+    ("MARA", "마라홀딩스", "크립토·핀테크"), ("RIOT", "라이엇플랫폼스", "크립토·핀테크"), ("CLSK", "클린스파크", "크립토·핀테크"),
+    ("SOFI", "소파이", "크립토·핀테크"), ("UPST", "업스타트", "크립토·핀테크"), ("AFRM", "어펌", "크립토·핀테크"),
+    ("SQ", "블록", "크립토·핀테크"), ("PYPL", "페이팔", "크립토·핀테크"),
+    ("JPM", "JP모건", "금융"), ("GS", "골드만삭스", "금융"), ("BAC", "뱅크오브아메리카", "금융"),
+    ("V", "비자", "금융"), ("MA", "마스터카드", "금융"),
+    # 바이오·헬스케어
+    ("LLY", "일라이릴리", "바이오·헬스"), ("NVO", "노보노디스크", "바이오·헬스"), ("HIMS", "힘스앤허스", "바이오·헬스"),
+    ("VKTX", "바이킹테라퓨틱스", "바이오·헬스"), ("MRNA", "모더나", "바이오·헬스"), ("CRSP", "크리스퍼", "바이오·헬스"),
+    ("TEM", "템퍼스AI", "바이오·헬스"), ("UNH", "유나이티드헬스", "바이오·헬스"), ("ISRG", "인튜이티브서지컬", "바이오·헬스"),
+    # 에너지·원전·전력
+    ("CEG", "컨스텔레이션에너지", "에너지·원전"), ("VST", "비스트라", "에너지·원전"), ("SMR", "뉴스케일파워", "에너지·원전"),
+    ("OKLO", "오클로", "에너지·원전"), ("CCJ", "카메코", "에너지·원전"), ("GEV", "GE버노바", "에너지·원전"),
+    ("FSLR", "퍼스트솔라", "에너지·원전"), ("ENPH", "엔페이즈에너지", "에너지·원전"), ("XOM", "엑슨모빌", "에너지·원전"),
+    ("CVX", "셰브론", "에너지·원전"), ("OXY", "옥시덴탈", "에너지·원전"),
+    # 방산·산업·소비재·고공매도 테마
+    ("LMT", "록히드마틴", "방산·산업"), ("RTX", "RTX", "방산·산업"), ("BA", "보잉", "방산·산업"),
+    ("CAT", "캐터필러", "방산·산업"), ("GE", "GE에어로스페이스", "방산·산업"),
+    ("CVNA", "카바나", "소비재·유통"), ("GME", "게임스탑", "소비재·유통"), ("AMC", "AMC", "소비재·유통"),
+    ("COST", "코스트코", "소비재·유통"), ("WMT", "월마트", "소비재·유통"), ("NKE", "나이키", "소비재·유통"),
+    ("SBUX", "스타벅스", "소비재·유통"), ("CELH", "셀시어스", "소비재·유통"), ("DJT", "트럼프미디어", "미디어·커뮤니티"),
+    ("DIS", "디즈니", "미디어·커뮤니티"), ("SPOT", "스포티파이", "미디어·커뮤니티"), ("UBER", "우버", "모빌리티·플랫폼"),
+    ("ABNB", "에어비앤비", "모빌리티·플랫폼"), ("DASH", "도어대시", "모빌리티·플랫폼"),
+]
+
+
+def fetch_json(url: str, timeout: float = 6.0):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def fetch_us_stock(sym: str, ko_name: str, sector: str):
+    """Yahoo Finance 6개월 일봉 + 공매도 비중/상환일수(조회 가능 시) 수집"""
+    try:
+        chart_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=6mo&interval=1d"
+        j = fetch_json(chart_url, timeout=6.0)
+        r0 = (j.get("chart") or {}).get("result", [None])[0]
+        if not r0:
+            return None
+        ts = r0.get("timestamp") or []
+        q0 = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
+        opens = q0.get("open") or []
+        highs = q0.get("high") or []
+        lows = q0.get("low") or []
+        closes = q0.get("close") or []
+        vols = q0.get("volume") or []
+
+        rows = []
+        for i in range(len(ts)):
+            c = closes[i] if i < len(closes) else None
+            o = opens[i] if i < len(opens) else c
+            h = highs[i] if i < len(highs) else c
+            l = lows[i] if i < len(lows) else c
+            v = vols[i] if i < len(vols) else 0
+            if c is None or not math.isfinite(c) or c <= 0:
+                continue
+            o = o if (o is not None and math.isfinite(o) and o > 0) else c
+            h = h if (h is not None and math.isfinite(h) and h > 0) else max(o, c)
+            l = l if (l is not None and math.isfinite(l) and l > 0) else min(o, c)
+            v = v if (v is not None and math.isfinite(v) and v >= 0) else 0
+            rows.append((o, h, l, c, v))
+        if len(rows) < 25:
+            return None
+    except Exception:
+        return None
+
+    # 공매도 비중(%) 및 상환일수(Days to Cover) 조회 (Yahoo가 제한해도 안전 폴백)
+    short_pct = 0.0
+    short_ratio = 0.0
+    try:
+        ks_url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(sym)}?modules=defaultKeyStatistics"
+        kj = fetch_json(ks_url, timeout=4.0)
+        ks = (((kj.get("quoteSummary") or {}).get("result") or [{}])[0]).get("defaultKeyStatistics") or {}
+        sp = (ks.get("shortPercentOfFloat") or {}).get("raw")
+        sr = (ks.get("shortRatio") or {}).get("raw")
+        if isinstance(sp, (int, float)) and math.isfinite(sp):
+            short_pct = round(sp * 100.0, 2)
+        if isinstance(sr, (int, float)) and math.isfinite(sr):
+            short_ratio = round(sr, 2)
+    except Exception:
+        pass
+
+    return {
+        "code": sym,
+        "name": ko_name,
+        "sector": sector,
+        "rows": rows[-65:],
+        "short_pct": short_pct,
+        "short_ratio": short_ratio,
+    }
+
+
+def score_us_candidate(det):
+    rows = det["rows"]
+    opens = [r[0] for r in rows]
+    highs = [r[1] for r in rows]
+    lows = [r[2] for r in rows]
+    closes = [r[3] for r in rows]
+    vols = [r[4] for r in rows]
+
+    cur = closes[-1]
+    prev = closes[-2]
+    if cur < 3.0 or prev <= 0:
+        return None
+    day_pct = ((cur / prev) - 1.0) * 100.0
+    tr_mil = (cur * vols[-1]) / 1e6  # 백만 달러 단위
+    if tr_mil < 15.0:  # 최소 거래대금 1,500만 달러
+        return None
+    if day_pct > 22.0 or day_pct < -8.0:
+        return None
+
+    ma5 = sum(closes[-5:]) / 5.0
+    ma20 = sum(closes[-20:]) / 20.0
+    ma60 = sum(closes[-min(60, len(closes)):]) / min(60, len(closes))
+    avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
+    vol_ratio = vols[-1] / avg_vol20 if avg_vol20 > 0 else 1.0
+
+    hi20 = max(highs[-21:-1]) if len(highs) >= 21 else max(highs[:-1])
+    hi60 = max(highs[-min(60, len(highs)):])
+    dd60 = ((cur / hi60) - 1.0) * 100.0 if hi60 > 0 else 0.0
+    ret5 = ((cur / closes[-6]) - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] > 0 else 0.0
+    ret20 = ((cur / closes[-21]) - 1.0) * 100.0 if len(closes) >= 21 and closes[-21] > 0 else 0.0
+
+    if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 32.0:
+        return None
+
+    short_pct = det.get("short_pct", 0.0)
+    short_ratio = det.get("short_ratio", 0.0)
+    concepts = []
+
+    # 1) 숏스퀴즈 초입형 (공매도 비중 높거나 낙폭 과대 + 거래량 급증 양봉 반전)
+    has_short_fuel = (short_pct >= 10.0) or (dd60 <= -14.0 and ret20 <= -4.0)
+    if has_short_fuel and day_pct >= 2.2 and cur >= opens[-1] and cur >= ma5 and vol_ratio >= 1.35:
+        sc = 58.0 + min(15.0, day_pct * 1.4) + min(12.0, (vol_ratio - 1.0) * 5.0)
+        if short_pct >= 15.0:
+            sc += 11.0
+        elif short_pct >= 10.0:
+            sc += 6.0
+        if short_ratio >= 3.5:
+            sc += 6.0
+        if cur >= ma20:
+            sc += 4.0
+        r1 = (f"유통주식 대비 공매도 {short_pct:.1f}% · 상환일수 {short_ratio:.1f}일"
+              if short_pct >= 5.0
+              else f"60일 고점 대비 {dd60:+.1f}% 낙폭 과대 구간에서 강한 반전")
+        reasons = [
+            r1,
+            f"거래량 평소 대비 {vol_ratio:.1f}배 터지며 {day_pct:+.1f}% 양봉 반등",
+            "단기 이평선(5일선) 돌파로 숏 포지션 손절·환매수 자극",
+        ]
+        concepts.append(("숏스퀴즈 초입", sc, reasons))
+
+    # 2) 추세 돌파형
+    if cur > ma20 and ma20 >= ma60 * 0.99 and hi20 > 0 and cur >= hi20 * 0.99 and 1.5 <= day_pct <= 14.0 and vol_ratio >= 1.4:
+        sc = 56.0 + min(18.0, vol_ratio * 4.5) + min(12.0, day_pct * 1.1)
+        reasons = [
+            f"20일 전고점(${hi20:,.2f}) 돌파 · 거래량 {vol_ratio:.1f}배 동반",
+            f"거래대금 ${tr_mil:,.0f}M 유입으로 강한 매수세 집중",
+            "정배열 상승 추세 속 1~3일 추가 모멘텀 기대",
+        ]
+        concepts.append(("추세 돌파", sc, reasons))
+
+    # 3) 조용한 매집형
+    if vol_ratio >= 2.1 and -1.5 <= day_pct <= 4.5 and cur >= ma20 * 0.97:
+        sc = 55.0 + min(22.0, (vol_ratio - 1.5) * 8.0) + (6.0 if cur >= ma20 else 0.0)
+        reasons = [
+            f"거래량 {vol_ratio:.1f}배 급증에도 주가 {day_pct:+.1f}%로 매물 흡수",
+            f"거래대금 ${tr_mil:,.0f}M 대량 손바뀜 후 가격 안정",
+            f"60일 고점 대비 {dd60:+.1f}%로 추격 부담 적은 구간",
+        ]
+        concepts.append(("조용한 매집", sc, reasons))
+
+    # 4) 눌림목 반등형
+    if cur > ma60 and ma20 > ma60 and -8.0 <= ret5 <= 1.0 and 0.8 <= day_pct <= 8.0 and cur >= opens[-1]:
+        sc = 55.0 + min(15.0, day_pct * 2.0) + (10.0 if abs((cur / ma20) - 1.0) <= 0.04 else 0.0)
+        reasons = [
+            f"상승 추세(20일>60일) 중 5일 조정({ret5:+.1f}%) 뒤 반등 양봉",
+            f"20일선(${ma20:,.2f}) 지지 확인 후 재상승 시도",
+            "단기 과열을 식힌 자리라 손익비 양호",
+        ]
+        concepts.append(("눌림목 반등", sc, reasons))
+
+    if not concepts:
+        return None
+
+    concepts.sort(key=lambda x: x[1], reverse=True)
+    best_c, raw_sc, reasons = concepts[0]
+    score = int(max(45, min(96, round(raw_sc))))
+
+    atr_like = sum(((r[1] - r[2]) / r[3]) * 100.0 for r in rows[-10:] if r[3] > 0) / 10.0
+    vol_pct = max(2.5, min(7.0, atr_like))
+    target_price = round(cur * (1.0 + min(0.095, max(0.035, vol_pct * 1.25 / 100.0))), 2)
+    stop_price = round(max(lows[-1] * 0.985, cur * (1.0 - min(0.055, max(0.028, vol_pct * 0.9 / 100.0)))), 2)
+
+    return {
+        "all_concepts": [{"concept": c[0], "score": int(max(45, min(96, round(c[1])))), "reasons": c[2][:3]} for c in concepts],
+        "code": det["code"],
+        "name": det["name"],
+        "market": "US",
+        "currency": "USD",
+        "sector": det["sector"],
+        "concept": best_c,
+        "score": score,
+        "price": round(cur, 2),
+        "pct": round(day_pct, 2),
+        "tr_mil": int(round(tr_mil)),
+        "vol_ratio": round(vol_ratio, 2),
+        "short_pct": short_pct,
+        "short_ratio": short_ratio,
+        "entry_price": round(cur, 2),
+        "target_price": target_price,
+        "target_pct": round(((target_price / cur) - 1.0) * 100.0, 1),
+        "stop_price": stop_price,
+        "stop_pct": round(((stop_price / cur) - 1.0) * 100.0, 1),
+        "reasons": reasons[:3],
+    }
+
+
+def pick_diverse_top5(scored):
+    ordered = sorted(scored, key=lambda x: x["score"], reverse=True)
+    chosen = []
+    chosen_codes = set()
+    used_sectors = set()
+    used_concepts = {}
+
+    def apply_c(item, c_obj):
+        out = dict(item)
+        out["concept"] = c_obj["concept"]
+        out["score"] = c_obj["score"]
+        out["reasons"] = c_obj["reasons"]
+        out.pop("all_concepts", None)
+        return out
+
+    for item in ordered:
+        sec = item["sector"]
+        if sec in used_sectors:
+            continue
+        c_list = item.get("all_concepts") or [{"concept": item["concept"], "score": item["score"], "reasons": item["reasons"]}]
+        fresh = [c for c in c_list if used_concepts.get(c["concept"], 0) == 0 and c["score"] >= item["score"] - 10]
+        pick_c = fresh[0] if fresh else (c_list[0] if used_concepts.get(c_list[0]["concept"], 0) < 2 else None)
+        if not pick_c:
+            continue
+        chosen.append(apply_c(item, pick_c))
+        chosen_codes.add(item["code"])
+        used_sectors.add(sec)
+        used_concepts[pick_c["concept"]] = used_concepts.get(pick_c["concept"], 0) + 1
+        if len(chosen) >= 5:
+            return chosen
+
+    for item in ordered:
+        if item["code"] in chosen_codes:
+            continue
+        if item["sector"] in used_sectors:
+            continue
+        c_list = item.get("all_concepts") or [{"concept": item["concept"], "score": item["score"], "reasons": item["reasons"]}]
+        chosen.append(apply_c(item, c_list[0]))
+        chosen_codes.add(item["code"])
+        used_sectors.add(item["sector"])
+        if len(chosen) >= 5:
+            return chosen
+
+    for item in ordered:
+        if item["code"] in chosen_codes:
+            continue
+        out = dict(item)
+        out.pop("all_concepts", None)
+        chosen.append(out)
+        chosen_codes.add(item["code"])
+        if len(chosen) >= 5:
+            break
+    return chosen
+
+
+def evaluate_previous(prev_data, price_map):
+    if not isinstance(prev_data, dict):
+        return []
+    prev_picks = prev_data.get("picks") or []
+    prev_date = prev_data.get("scan_date") or ""
+    today_date = datetime.now(KST).strftime("%Y-%m-%d")
+    history = list(prev_data.get("history") or [])
+    if prev_picks and prev_date and prev_date != today_date and price_map:
+        evaluated = []
+        for p in prev_picks:
+            cur_p = price_map.get(p.get("code"))
+            base_p = p.get("price") or 0
+            if not cur_p or not base_p:
+                continue
+            ret = round(((cur_p / base_p) - 1.0) * 100.0, 2)
+            evaluated.append({
+                "date": prev_date,
+                "name": p.get("name"),
+                "code": p.get("code"),
+                "concept": p.get("concept"),
+                "sector": p.get("sector"),
+                "entry": base_p,
+                "close": round(cur_p, 2),
+                "ret_pct": ret,
+            })
+        history = (evaluated + history)[:25]
+    return history
+
+
+def main():
+    out_path = os.environ.get("PICKS_US_OUT_PATH", "picks-us.json")
+    prev_data = None
+    if os.path.isfile(out_path):
+        try:
+            with open(out_path, "r", encoding="utf-8") as f:
+                prev_data = json.load(f)
+        except Exception:
+            prev_data = None
+
+    print(f"[1/2] Scanning {len(US_UNIVERSE)} US liquid & high-short stocks...")
+    details = []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(fetch_us_stock, sym, ko, sec) for sym, ko, sec in US_UNIVERSE]
+        for f in as_completed(futs):
+            res = f.result()
+            if res:
+                details.append(res)
+
+    if not details:
+        print("[WARN] 미국 종목 조회 0건 — 기존 picks-us.json을 유지합니다.")
+        return
+
+    price_map = {d["code"]: d["rows"][-1][3] for d in details if d.get("rows")}
+    scored = [score_us_candidate(d) for d in details]
+    scored = [x for x in scored if x]
+    top5 = pick_diverse_top5(scored)
+    if not top5:
+        print("[WARN] 미국 조건 통과 종목 0건 — 기존 picks-us.json을 유지합니다.")
+        return
+
+    history = evaluate_previous(prev_data, price_map)
+    now_kst = datetime.now(KST)
+    payload = {
+        "scan_date": now_kst.strftime("%Y-%m-%d"),
+        "updated_kst": now_kst.strftime("%Y-%m-%d %H:%M KST"),
+        "universe_count": len(details),
+        "qualified_count": len(scored),
+        "picks": top5,
+        "history": history,
+    }
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print(f"[2/2] Saved {len(top5)} US picks to {out_path}")
+
+
+if __name__ == "__main__":
+    main()

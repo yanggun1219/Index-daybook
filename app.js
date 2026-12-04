@@ -155,7 +155,9 @@ const state = {
   scanData: null,
   scanError: '',
   stockListTab: 'preset', // 'preset' | 'recent'
+  picksMarket: 'KR', // 'KR' | 'US'
   picksData: null,
+  picksUsData: null,
   picksLoading: false,
   picksError: '',
   autoLive: safeRead('daybook_v9_autolive', '1') === '1',
@@ -1382,7 +1384,9 @@ async function runMarketScan() {
 
 async function fetchDailyPicks(force = false) {
   if (state.picksLoading) return;
-  if (state.picksData && !force) {
+  const isUs = state.picksMarket === 'US';
+  const existing = isUs ? state.picksUsData : state.picksData;
+  if (existing && !force) {
     renderPicksView();
     return;
   }
@@ -1390,10 +1394,12 @@ async function fetchDailyPicks(force = false) {
   state.picksError = '';
   renderPicksView();
   try {
-    const res = await fetch(`picks.json?t=${Date.now()}`);
-    if (!res.ok) throw new Error('picks.json 파일이 아직 생성되지 않았습니다. GitHub Actions를 한 번 실행해 주세요.');
+    const file = isUs ? 'picks-us.json' : 'picks.json';
+    const res = await fetch(`${file}?t=${Date.now()}`);
+    if (!res.ok) throw new Error(`${file} 파일이 아직 생성되지 않았습니다. GitHub Actions를 한 번 실행해 주세요.`);
     const j = await res.json();
-    state.picksData = j;
+    if (isUs) state.picksUsData = j;
+    else state.picksData = j;
   } catch (err) {
     state.picksError = err.message || '오늘의 추천 종목을 불러오지 못했습니다.';
   } finally {
@@ -1411,43 +1417,61 @@ function renderPicksView() {
 
   const c = getColors();
   const d = state.dark;
+  const isUs = state.picksMarket === 'US';
   const cardStyle = `background-color:${c.card}; border:1px solid ${c.border};`;
   const tileStyle = `background-color:${c.tile}; border:1px solid ${c.border};`;
   const accentCol = d ? '#A5B4FC' : '#4338CA';
   const accentBg = d ? 'rgba(99,102,241,0.18)' : '#EEF2FF';
 
+  const switchBar = `<div class="flex items-center justify-between gap-2">
+    <div class="inline-flex items-center gap-1 p-1 rounded-2xl" style="${cardStyle}">
+      <button id="btn-picks-kr" type="button" class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors" style="background-color:${!isUs ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${!isUs ? (d ? '#111827' : '#FFFFFF') : c.muted};">🇰🇷 국내 전종목</button>
+      <button id="btn-picks-us" type="button" class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors" style="background-color:${isUs ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${isUs ? (d ? '#111827' : '#FFFFFF') : c.muted};">🇺🇸 미국 숏스퀴즈·강세</button>
+    </div>
+    <button id="btn-picks-refresh" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0" style="${cardStyle}">↻ 새로고침</button>
+  </div>`;
+
+  const bindSwitch = () => {
+    const bKr = document.getElementById('btn-picks-kr');
+    const bUs = document.getElementById('btn-picks-us');
+    const rBtn = document.getElementById('btn-picks-refresh');
+    if (bKr) bKr.onclick = () => { state.picksMarket = 'KR'; state.picksError = ''; fetchDailyPicks(false); };
+    if (bUs) bUs.onclick = () => { state.picksMarket = 'US'; state.picksError = ''; fetchDailyPicks(false); };
+    if (rBtn) rBtn.onclick = () => fetchDailyPicks(true);
+  };
+
   if (state.picksLoading) {
-    box.innerHTML = `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-70" style="${cardStyle}">오늘의 추천 종목을 불러오는 중입니다...</div>`;
+    box.innerHTML = switchBar + `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-70" style="${cardStyle}">${isUs ? '미국' : '국내'} 추천 종목을 불러오는 중입니다...</div>`;
+    bindSwitch();
     return;
   }
-  if (state.picksError || !state.picksData) {
-    box.innerHTML = `<div class="rounded-[24px] p-5 space-y-2.5 text-center" style="${cardStyle}">
+
+  const pd = isUs ? state.picksUsData : state.picksData;
+  if (state.picksError || !pd) {
+    box.innerHTML = switchBar + `<div class="rounded-[24px] p-5 space-y-2.5 text-center" style="${cardStyle}">
       <div class="text-xs font-extrabold" style="color:${c.down};">${state.picksError || '추천 데이터가 아직 없습니다.'}</div>
-      <div class="text-[11px] opacity-65">GitHub 저장소의 Actions에서 <b>Daily KR Stock Picks</b>를 한 번 실행하면 매일 16:30 · 07:10에 자동 갱신됩니다.</div>
+      <div class="text-[11px] opacity-65">GitHub Actions에서 <b>${isUs ? 'Daily US Stock Picks' : 'Daily KR Stock Picks'}</b>를 한 번 실행하면 매일 자동 갱신됩니다.</div>
       <button id="btn-picks-retry" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold" style="background-color:${accentBg}; color:${accentCol};">다시 불러오기</button>
     </div>`;
+    bindSwitch();
     const rb = document.getElementById('btn-picks-retry');
     if (rb) rb.onclick = () => fetchDailyPicks(true);
     return;
   }
 
-  const pd = state.picksData;
   const picks = Array.isArray(pd.picks) ? pd.picks : [];
   const hist = Array.isArray(pd.history) ? pd.history : [];
   const avgHist = hist.length ? (hist.reduce((s, x) => s + (Number(x.ret_pct) || 0), 0) / hist.length) : NaN;
   const avgCol = Number.isFinite(avgHist) ? (avgHist >= 0 ? c.up : c.down) : c.muted;
 
-  let html = `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
-    <div class="flex items-center justify-between gap-2">
-      <div class="min-w-0">
-        <div class="text-sm font-black tracking-tight">오늘의 추천 종목 TOP ${picks.length}</div>
-        <div class="text-[10.5px] font-bold opacity-60 truncate mt-0.5">${pd.is_sample ? pd.updated_kst : `${pd.updated_kst} · 아침 프리장 전 1~2일 스윙`}</div>
-      </div>
-      <button id="btn-picks-refresh" type="button" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0" style="${tileStyle}">↻ 새로고침</button>
+  let html = switchBar + `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
+    <div class="min-w-0">
+      <div class="text-sm font-black tracking-tight">${isUs ? '미국장 추천 종목' : '국내 추천 종목'} TOP ${picks.length}</div>
+      <div class="text-[10.5px] font-bold opacity-60 truncate mt-0.5">${pd.is_sample ? pd.updated_kst : `${pd.updated_kst} · ${isUs ? '22:40 프리장 확인용 1~3일 스윙' : '아침 프리장 전 1~2일 스윙'}`}</div>
     </div>
     <div class="grid grid-cols-3 gap-2 text-center tabular">
       <div class="p-2 rounded-2xl" style="${tileStyle}">
-        <div class="text-[10px] font-bold opacity-60">전종목 스캔</div>
+        <div class="text-[10px] font-bold opacity-60">${isUs ? '미국 스캔' : '전종목 스캔'}</div>
         <div class="text-xs font-black mt-0.5">${fmtNum(pd.universe_count || 0, 0)}개</div>
       </div>
       <div class="p-2 rounded-2xl" style="${tileStyle}">
@@ -1464,6 +1488,12 @@ function renderPicksView() {
   for (let i = 0; i < picks.length; i++) {
     const p = picks[i];
     const pCol = Number(p.pct) >= 0 ? c.up : c.down;
+    const isUsd = isUs || p.currency === 'USD';
+    const fmtP = (v) => isUsd ? ('$' + fmtNum(v, 2)) : (fmtNum(v, 0) + '원');
+    const metaTxt = isUsd
+      ? `${p.short_pct > 0 ? `공매도 ${p.short_pct}% · ` : ''}거래대금 $${fmtNum(p.tr_mil || 0, 0)}M · 거래량 ${p.vol_ratio}배`
+      : `거래대금 ${fmtNum(p.tr_eok || 0, 0)}억 · 거래량 ${p.vol_ratio}배`;
+
     html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
@@ -1479,7 +1509,7 @@ function renderPicksView() {
         </div>
         <div class="text-right shrink-0 tabular">
           <div class="text-sm font-black" style="color:${accentCol};">${p.score}점</div>
-          <div class="text-[11.5px] font-extrabold mt-0.5" style="color:${pCol};">${fmtNum(p.price, 0)}원 (${fmtSigned(p.pct, '%')})</div>
+          <div class="text-[11.5px] font-extrabold mt-0.5" style="color:${pCol};">${fmtP(p.price)} (${fmtSigned(p.pct, '%')})</div>
         </div>
       </div>
       <div class="p-3 rounded-2xl space-y-1 text-[11.5px] font-semibold leading-snug break-keep" style="${tileStyle}">
@@ -1488,20 +1518,20 @@ function renderPicksView() {
       <div class="grid grid-cols-3 gap-1.5 text-center tabular">
         <div class="p-2 rounded-2xl" style="${tileStyle}">
           <div class="text-[9.5px] font-bold opacity-60">진입 기준</div>
-          <div class="text-[11.5px] font-black mt-0.5">${fmtNum(p.entry_price, 0)}원</div>
+          <div class="text-[11.5px] font-black mt-0.5">${fmtP(p.entry_price)}</div>
         </div>
         <div class="p-2 rounded-2xl" style="${tileStyle}">
-          <div class="text-[9.5px] font-bold opacity-60">1~2일 목표</div>
-          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.up};">${fmtNum(p.target_price, 0)}원</div>
+          <div class="text-[9.5px] font-bold opacity-60">${isUsd ? '1~3일 목표' : '1~2일 목표'}</div>
+          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.up};">${fmtP(p.target_price)}</div>
         </div>
         <div class="p-2 rounded-2xl" style="${tileStyle}">
           <div class="text-[9.5px] font-bold opacity-60">비상 손절</div>
-          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.down};">${fmtNum(p.stop_price, 0)}원</div>
+          <div class="text-[11.5px] font-black mt-0.5" style="color:${c.down};">${fmtP(p.stop_price)}</div>
         </div>
       </div>
       <div class="flex items-center justify-between gap-2 pt-0.5">
-        <span class="text-[10.5px] font-bold opacity-60 tabular">거래대금 ${fmtNum(p.tr_eok, 0)}억 · 거래량 ${p.vol_ratio}배</span>
-        <button type="button" data-pick-open="${p.code}" data-pick-name="${p.name}" class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="background-color:${accentBg}; color:${accentCol};">종목 관측으로 보기 →</button>
+        <span class="text-[10.5px] font-bold opacity-60 tabular truncate">${metaTxt}</span>
+        <button type="button" data-pick-open="${p.code}" data-pick-name="${p.name}" class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0" style="background-color:${accentBg}; color:${accentCol};">종목 관측으로 보기 →</button>
       </div>
     </div>`;
   }
@@ -1522,8 +1552,7 @@ function renderPicksView() {
   }
 
   box.innerHTML = html;
-  const rBtn = document.getElementById('btn-picks-refresh');
-  if (rBtn) rBtn.onclick = () => fetchDailyPicks(true);
+  bindSwitch();
   box.querySelectorAll('[data-pick-open]').forEach(btn => {
     btn.addEventListener('click', () => {
       const code = btn.dataset.pickOpen;
@@ -1535,7 +1564,7 @@ function renderPicksView() {
       state.stockQuery = code;
       safeWrite('daybook_v8_stock', code);
       const inp = document.getElementById('stock-search-input');
-      if (inp) inp.value = name;
+      if (inp) inp.value = isUs ? code : name;
       scheduleLiveLoops();
       fetchStockData(code, false);
     });
