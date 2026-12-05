@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-미국장 오늘의 추천 종목 (숏스퀴즈 · 추세돌파 · 매집 · 눌림목 TOP 5)
-- 나스닥100 · S&P500 · 고공매도 인기 테마주 ~110종목 스캔
-- Yahoo Finance 65일 일봉 + 공매도 비중(shortPercentOfFloat) · 상환일수(Days to Cover) 조회
+미국장 전종목 동적 스캐너 (숏스퀴즈 · 추세돌파 · 매집 · 눌림목 · 상대강도 TOP 5)
+- 1단계: Nasdaq 전종목 스크리너(~5,000+ 종목) + Yahoo 실시간 거래량/상승/고공매도 상위 스크리너 + 핵심 103종목 결합
+- 2단계: 유동성($15M↑)·동전주($3↑) 필터 후 상위 ~150종목 65일 일봉 + 공매도 비중 정밀 채점
 - 동일 섹터 중복 없이 1~3일 단기 스윙/숏스퀴즈 TOP 5 선별 -> picks-us.json 저장
 """
 
 import json
 import math
 import os
+import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -16,49 +17,42 @@ from datetime import datetime, timezone, timedelta
 
 KST = timezone(timedelta(hours=9))
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
 }
 
-# 섹터가 고르게 분산된 미국 유동성 상위 + 고공매도 테마주 ~105종목 유니버스
-US_UNIVERSE = [
-    # 반도체·AI
+US_CORE_UNIVERSE = [
     ("NVDA", "엔비디아", "반도체·AI"), ("AMD", "AMD", "반도체·AI"), ("MU", "마이크론", "반도체·AI"),
     ("AVGO", "브로드컴", "반도체·AI"), ("TSM", "TSMC", "반도체·AI"), ("INTC", "인텔", "반도체·AI"),
     ("SMCI", "슈퍼마이크로", "반도체·AI"), ("ARM", "ARM", "반도체·AI"), ("MRVL", "마벨테크놀로지", "반도체·AI"),
     ("QCOM", "퀄컴", "반도체·AI"), ("ASML", "ASML", "반도체·AI"), ("AMAT", "어플라이드머티리얼즈", "반도체·AI"),
     ("LRCX", "램리서치", "반도체·AI"), ("KLAC", "KLA", "반도체·AI"), ("ON", "온세미컨덕터", "반도체·AI"),
     ("SOUN", "사운드하운드AI", "반도체·AI"), ("BBAI", "빅베어AI", "반도체·AI"),
-    # 빅테크·클라우드·소프트웨어
     ("AAPL", "애플", "빅테크·SW"), ("MSFT", "마이크로소프트", "빅테크·SW"), ("GOOGL", "알파벳A", "빅테크·SW"),
     ("AMZN", "아마존", "빅테크·SW"), ("META", "메타", "빅테크·SW"), ("PLTR", "팔란티어", "빅테크·SW"),
     ("NFLX", "넷플릭스", "빅테크·SW"), ("CRM", "세일즈포스", "빅테크·SW"), ("ORCL", "오라클", "빅테크·SW"),
     ("NOW", "서비스나우", "빅테크·SW"), ("CRWD", "크라우드스트라이크", "빅테크·SW"), ("PANW", "팔로알토", "빅테크·SW"),
     ("SNOW", "스노우플레이크", "빅테크·SW"), ("NET", "클라우드플레어", "빅테크·SW"), ("APP", "앱러빈", "빅테크·SW"),
     ("RDDT", "레딧", "빅테크·SW"), ("AI", "C3.ai", "빅테크·SW"), ("PATH", "유아이패스", "빅테크·SW"),
-    # 전기차·자율주행·로봇·우주
     ("TSLA", "테슬라", "EV·로봇·우주"), ("RIVN", "리비안", "EV·로봇·우주"), ("LCID", "루시드", "EV·로봇·우주"),
     ("NIO", "니오", "EV·로봇·우주"), ("XPEV", "샤오펑", "EV·로봇·우주"), ("RKLB", "로켓랩", "EV·로봇·우주"),
     ("ASTS", "AST스페이스모바일", "EV·로봇·우주"), ("LUNR", "인튜이티브머신스", "EV·로봇·우주"),
     ("JOBY", "조비에비에이션", "EV·로봇·우주"), ("ACHR", "아처에비에이션", "EV·로봇·우주"),
     ("IONQ", "아이온큐", "양자·첨단"), ("RGTI", "리게티컴퓨팅", "양자·첨단"), ("QBTS", "디웨이브퀀텀", "양자·첨단"),
     ("QUBT", "퀀텀컴퓨팅", "양자·첨단"),
-    # 크립토·핀테크·금융
     ("MSTR", "스트래티지", "크립토·핀테크"), ("COIN", "코인베이스", "크립토·핀테크"), ("HOOD", "로빈후드", "크립토·핀테크"),
     ("MARA", "마라홀딩스", "크립토·핀테크"), ("RIOT", "라이엇플랫폼스", "크립토·핀테크"), ("CLSK", "클린스파크", "크립토·핀테크"),
     ("SOFI", "소파이", "크립토·핀테크"), ("UPST", "업스타트", "크립토·핀테크"), ("AFRM", "어펌", "크립토·핀테크"),
     ("SQ", "블록", "크립토·핀테크"), ("PYPL", "페이팔", "크립토·핀테크"),
     ("JPM", "JP모건", "금융"), ("GS", "골드만삭스", "금융"), ("BAC", "뱅크오브아메리카", "금융"),
     ("V", "비자", "금융"), ("MA", "마스터카드", "금융"),
-    # 바이오·헬스케어
     ("LLY", "일라이릴리", "바이오·헬스"), ("NVO", "노보노디스크", "바이오·헬스"), ("HIMS", "힘스앤허스", "바이오·헬스"),
     ("VKTX", "바이킹테라퓨틱스", "바이오·헬스"), ("MRNA", "모더나", "바이오·헬스"), ("CRSP", "크리스퍼", "바이오·헬스"),
     ("TEM", "템퍼스AI", "바이오·헬스"), ("UNH", "유나이티드헬스", "바이오·헬스"), ("ISRG", "인튜이티브서지컬", "바이오·헬스"),
-    # 에너지·원전·전력
     ("CEG", "컨스텔레이션에너지", "에너지·원전"), ("VST", "비스트라", "에너지·원전"), ("SMR", "뉴스케일파워", "에너지·원전"),
     ("OKLO", "오클로", "에너지·원전"), ("CCJ", "카메코", "에너지·원전"), ("GEV", "GE버노바", "에너지·원전"),
     ("FSLR", "퍼스트솔라", "에너지·원전"), ("ENPH", "엔페이즈에너지", "에너지·원전"), ("XOM", "엑슨모빌", "에너지·원전"),
     ("CVX", "셰브론", "에너지·원전"), ("OXY", "옥시덴탈", "에너지·원전"),
-    # 방산·산업·소비재·고공매도 테마
     ("LMT", "록히드마틴", "방산·산업"), ("RTX", "RTX", "방산·산업"), ("BA", "보잉", "방산·산업"),
     ("CAT", "캐터필러", "방산·산업"), ("GE", "GE에어로스페이스", "방산·산업"),
     ("CVNA", "카바나", "소비재·유통"), ("GME", "게임스탑", "소비재·유통"), ("AMC", "AMC", "소비재·유통"),
@@ -68,11 +62,138 @@ US_UNIVERSE = [
     ("ABNB", "에어비앤비", "모빌리티·플랫폼"), ("DASH", "도어대시", "모빌리티·플랫폼"),
 ]
 
+CORE_MAP = {sym: (ko, sec) for sym, ko, sec in US_CORE_UNIVERSE}
+SKIP_SYM_RE = re.compile(r"[\^=/]|[A-Z]{4}[WUR]$")
+SKIP_NAME_RE = re.compile(r"\b(ETF|ETN|Trust|Fund|Warrant|Acquisition|SPAC|Units|Preferred|Notes|Bond)\b", re.IGNORECASE)
 
-def fetch_json(url: str, timeout: float = 6.0):
-    req = urllib.request.Request(url, headers=HEADERS)
+
+def parse_num(val, default=0.0):
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return float(val) if math.isfinite(val) else default
+    s = str(val).replace("$", "").replace(",", "").replace("%", "").strip()
+    if not s or s in ("-", "N/A", "--"):
+        return default
+    try:
+        v = float(s)
+        return v if math.isfinite(v) else default
+    except ValueError:
+        return default
+
+
+def normalize_us_sector(raw_sector: str, sym: str) -> str:
+    if sym in CORE_MAP:
+        return CORE_MAP[sym][1]
+    s = str(raw_sector or "").lower()
+    if "semiconductor" in s:
+        return "반도체·AI"
+    if "technology" in s or "software" in s or "telecomm" in s:
+        return "빅테크·SW"
+    if "health" in s or "biotech" in s or "pharma" in s:
+        return "바이오·헬스"
+    if "energy" in s or "utilities" in s:
+        return "에너지·원전"
+    if "finance" in s or "bank" in s:
+        return "금융"
+    if "industrial" in s or "aerospace" in s or "defense" in s:
+        return "방산·산업"
+    if "consumer" in s or "retail" in s:
+        return "소비재·유통"
+    if "basic" in s or "material" in s:
+        return "소재·원자재"
+    if "real estate" in s:
+        return "리츠·부동산"
+    return "미국 테마주"
+
+
+def fetch_json(url: str, timeout: float = 7.0, extra_headers=None):
+    hdrs = dict(HEADERS)
+    if extra_headers:
+        hdrs.update(extra_headers)
+    req = urllib.request.Request(url, headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def fetch_dynamic_us_candidates():
+    """1단계: 미국 전종목(Nasdaq 스크리너 + Yahoo 인기/상승/고공매도)에서 동적 후보 추출"""
+    dynamic = {}  # sym -> (name, sector, score_hint)
+    universe_total = len(US_CORE_UNIVERSE)
+
+    # A) Nasdaq 공식 전종목 스크리너 (~5,000+ 종목)
+    try:
+        nq_url = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=6500&download=true"
+        j = fetch_json(nq_url, timeout=12.0, extra_headers={"Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"})
+        rows = ((j.get("data") or {}).get("rows")) or []
+        if rows:
+            universe_total = max(universe_total, len(rows))
+            liquid = []
+            for r in rows:
+                sym = str(r.get("symbol") or "").strip().upper()
+                name = str(r.get("name") or "").strip()
+                if not sym or len(sym) > 5 or not re.fullmatch(r"[A-Z]+", sym) or SKIP_SYM_RE.search(sym):
+                    continue
+                if SKIP_NAME_RE.search(name):
+                    continue
+                price = parse_num(r.get("lastsale"))
+                pct = parse_num(r.get("pctchange"))
+                vol = parse_num(r.get("volume"))
+                if price < 3.0 or vol < 500000:
+                    continue
+                dvol = (price * vol) / 1e6
+                if dvol < 20.0 or pct > 24.0 or pct < -9.0:
+                    continue
+                liquid.append((sym, name, str(r.get("sector") or ""), dvol, pct))
+
+            # 거래대금 상위 45 + 적정 강세(+1%~+14%) 상위 40
+            top_dvol = sorted(liquid, key=lambda x: x[3], reverse=True)[:45]
+            top_mov = sorted(
+                [x for x in liquid if 1.0 <= x[4] <= 14.0 and x[3] >= 30.0],
+                key=lambda x: x[3] * (1.0 + x[4] * 0.25),
+                reverse=True,
+            )[:40]
+            for sym, name, sec, dvol, pct in top_dvol + top_mov:
+                if sym not in dynamic:
+                    ko_name = CORE_MAP[sym][0] if sym in CORE_MAP else name.split(" Common")[0].split(" Inc")[0].split(" Corp")[0][:22]
+                    dynamic[sym] = (ko_name, normalize_us_sector(sec, sym), dvol)
+    except Exception as e:
+        print(f"      [INFO] Nasdaq screener skipped ({e}), using Yahoo screeners + core.")
+
+    # B) Yahoo Finance 실시간 스크리너 (고공매도·거래량 상위·상승 상위)
+    for scr_id in ("most_shorted_stocks", "most_actives", "day_gainers"):
+        try:
+            y_url = f"https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds={scr_id}&count=30"
+            yj = fetch_json(y_url, timeout=6.0)
+            quotes = (((yj.get("finance") or {}).get("result") or [{}])[0]).get("quotes") or []
+            for q in quotes:
+                sym = str(q.get("symbol") or "").strip().upper()
+                if not sym or not re.fullmatch(r"[A-Z]{1,5}", sym):
+                    continue
+                if q.get("quoteType") not in ("EQUITY", None):
+                    continue
+                price = parse_num(q.get("regularMarketPrice"))
+                if price < 3.0:
+                    continue
+                if sym not in dynamic:
+                    raw_nm = str(q.get("shortName") or q.get("longName") or sym)
+                    ko_name = CORE_MAP[sym][0] if sym in CORE_MAP else raw_nm.split(",")[0][:22]
+                    dynamic[sym] = (ko_name, normalize_us_sector(q.get("sector") or "", sym), 100.0)
+        except Exception:
+            continue
+
+    # C) 핵심 103종목 + 동적 추출 상위 합치기 (총 최대 165종목으로 빠른 실행 유지)
+    merged = {}
+    for sym, ko, sec in US_CORE_UNIVERSE:
+        merged[sym] = (ko, sec)
+    dyn_sorted = sorted(dynamic.items(), key=lambda kv: kv[1][2], reverse=True)
+    for sym, (nm, sec, _) in dyn_sorted:
+        if sym not in merged:
+            merged[sym] = (nm, sec)
+        if len(merged) >= 165:
+            break
+
+    return universe_total, [(sym, nm, sec) for sym, (nm, sec) in merged.items()]
 
 
 def fetch_us_stock(sym: str, ko_name: str, sector: str):
@@ -110,12 +231,11 @@ def fetch_us_stock(sym: str, ko_name: str, sector: str):
     except Exception:
         return None
 
-    # 공매도 비중(%) 및 상환일수(Days to Cover) 조회 (Yahoo가 제한해도 안전 폴백)
     short_pct = 0.0
     short_ratio = 0.0
     try:
         ks_url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(sym)}?modules=defaultKeyStatistics"
-        kj = fetch_json(ks_url, timeout=4.0)
+        kj = fetch_json(ks_url, timeout=3.5)
         ks = (((kj.get("quoteSummary") or {}).get("result") or [{}])[0]).get("defaultKeyStatistics") or {}
         sp = (ks.get("shortPercentOfFloat") or {}).get("raw")
         sr = (ks.get("shortRatio") or {}).get("raw")
@@ -150,7 +270,6 @@ def score_us_candidate(det):
         return None
     day_pct = ((cur / prev) - 1.0) * 100.0
     avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
-    # 장중 초반 수동 실행으로 당일 거래량이 아직 덜 쌓였으면 직전 확정 거래일 거래량으로 보정
     eff_vol = vols[-1] if (avg_vol20 <= 0 or vols[-1] >= avg_vol20 * 0.45) else max(vols[-1], vols[-2])
     tr_mil = (cur * eff_vol) / 1e6
     if tr_mil < 15.0:
@@ -172,7 +291,6 @@ def score_us_candidate(det):
     if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 35.0:
         return None
 
-    # 최근 5거래일 내 매집봉(거래량 1.8배↑ & 변동 -2%~+5%) 탐색
     accum_ratio = 0.0
     accum_pct = 0.0
     for idx in range(max(1, len(rows) - 5), len(rows)):
@@ -187,7 +305,6 @@ def score_us_candidate(det):
     short_ratio = det.get("short_ratio", 0.0)
     concepts = []
 
-    # 1) 숏스퀴즈 초입형 (공매도 비중 높거나 60일 고점 대비 -10%↓ 낙폭 구간에서 반전)
     has_short_fuel = (short_pct >= 8.0) or (dd60 <= -10.0)
     if has_short_fuel and (day_pct >= 1.5 or ret5 >= 3.0) and cur >= ma5 and vol_ratio >= 1.1:
         sc = 57.0 + min(16.0, max(day_pct, ret5 * 0.5) * 1.4) + min(12.0, max(0.0, vol_ratio - 0.9) * 6.0)
@@ -209,7 +326,6 @@ def score_us_candidate(det):
         ]
         concepts.append(("숏스퀴즈 초입", sc, reasons))
 
-    # 2) 추세 돌파형 (20일 전고점 근접/돌파)
     if cur > ma20 and ma20 >= ma60 * 0.98 and hi20 > 0 and cur >= hi20 * 0.975 and day_pct >= 0.8 and vol_ratio >= 1.05:
         sc = 56.0 + min(16.0, vol_ratio * 5.0) + min(12.0, day_pct * 1.2)
         reasons = [
@@ -219,7 +335,6 @@ def score_us_candidate(det):
         ]
         concepts.append(("추세 돌파", sc, reasons))
 
-    # 3) 조용한 매집형 (최근 5거래일 내 거래량 1.8배↑ + 가격 안정)
     if accum_ratio >= 1.8 and cur >= ma20 * 0.96:
         sc = 55.0 + min(22.0, (accum_ratio - 1.3) * 8.0) + (6.0 if cur >= ma20 else 0.0)
         reasons = [
@@ -229,7 +344,6 @@ def score_us_candidate(det):
         ]
         concepts.append(("조용한 매집", sc, reasons))
 
-    # 4) 눌림목 반등형
     if cur > ma60 and ma20 >= ma60 * 0.99 and -8.0 <= ret5 <= 2.0 and day_pct >= 0.4 and cur >= opens[-1]:
         sc = 55.0 + min(15.0, day_pct * 2.2) + (10.0 if abs((cur / ma20) - 1.0) <= 0.045 else 0.0)
         reasons = [
@@ -239,7 +353,6 @@ def score_us_candidate(det):
         ]
         concepts.append(("눌림목 반등", sc, reasons))
 
-    # 5) 상대 강도 주도주 (하락·횡보장에서도 정배열·강세 유지)
     if cur > ma5 and cur > ma20 and ma20 > ma60 and ret20 >= 4.0 and day_pct >= 0.3:
         sc = 53.0 + min(18.0, ret20 * 0.8) + min(10.0, day_pct * 1.5)
         reasons = [
@@ -379,10 +492,13 @@ def main():
         except Exception:
             prev_data = None
 
-    print(f"[1/2] Scanning {len(US_UNIVERSE)} US liquid & high-short stocks...")
+    print("[1/3] Discovering US market-wide active & high-short candidates...")
+    universe_total, candidates = fetch_dynamic_us_candidates()
+    print(f"      Universe: {universe_total} stocks -> Deep scanning {len(candidates)} candidates...")
+
     details = []
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [pool.submit(fetch_us_stock, sym, ko, sec) for sym, ko, sec in US_UNIVERSE]
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        futs = [pool.submit(fetch_us_stock, sym, ko, sec) for sym, ko, sec in candidates]
         for f in as_completed(futs):
             res = f.result()
             if res:
@@ -405,14 +521,15 @@ def main():
     payload = {
         "scan_date": now_kst.strftime("%Y-%m-%d"),
         "updated_kst": now_kst.strftime("%Y-%m-%d %H:%M KST"),
-        "universe_count": len(details),
+        "universe_count": max(universe_total, len(details)),
+        "candidate_count": len(details),
         "qualified_count": len(scored),
         "picks": top5,
         "history": history,
     }
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
-    print(f"[2/2] Saved {len(top5)} US picks to {out_path}")
+    print(f"[3/3] Saved {len(top5)} US picks to {out_path}")
 
 
 if __name__ == "__main__":
