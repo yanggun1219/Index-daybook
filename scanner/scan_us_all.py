@@ -149,17 +149,19 @@ def score_us_candidate(det):
     if cur < 3.0 or prev <= 0:
         return None
     day_pct = ((cur / prev) - 1.0) * 100.0
-    tr_mil = (cur * vols[-1]) / 1e6  # 백만 달러 단위
-    if tr_mil < 15.0:  # 최소 거래대금 1,500만 달러
+    avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
+    # 장중 초반 수동 실행으로 당일 거래량이 아직 덜 쌓였으면 직전 확정 거래일 거래량으로 보정
+    eff_vol = vols[-1] if (avg_vol20 <= 0 or vols[-1] >= avg_vol20 * 0.45) else max(vols[-1], vols[-2])
+    tr_mil = (cur * eff_vol) / 1e6
+    if tr_mil < 15.0:
         return None
-    if day_pct > 22.0 or day_pct < -8.0:
+    if day_pct > 24.0 or day_pct < -9.0:
         return None
 
     ma5 = sum(closes[-5:]) / 5.0
     ma20 = sum(closes[-20:]) / 20.0
     ma60 = sum(closes[-min(60, len(closes)):]) / min(60, len(closes))
-    avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
-    vol_ratio = vols[-1] / avg_vol20 if avg_vol20 > 0 else 1.0
+    vol_ratio = eff_vol / avg_vol20 if avg_vol20 > 0 else 1.0
 
     hi20 = max(highs[-21:-1]) if len(highs) >= 21 else max(highs[:-1])
     hi60 = max(highs[-min(60, len(highs)):])
@@ -167,64 +169,85 @@ def score_us_candidate(det):
     ret5 = ((cur / closes[-6]) - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] > 0 else 0.0
     ret20 = ((cur / closes[-21]) - 1.0) * 100.0 if len(closes) >= 21 and closes[-21] > 0 else 0.0
 
-    if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 32.0:
+    if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 35.0:
         return None
+
+    # 최근 5거래일 내 매집봉(거래량 1.8배↑ & 변동 -2%~+5%) 탐색
+    accum_ratio = 0.0
+    accum_pct = 0.0
+    for idx in range(max(1, len(rows) - 5), len(rows)):
+        bv = sum(vols[max(0, idx - 20):idx]) / max(1, min(20, idx))
+        vr = vols[idx] / bv if bv > 0 else 1.0
+        dp = ((closes[idx] / closes[idx - 1]) - 1.0) * 100.0 if closes[idx - 1] > 0 else 0.0
+        if vr >= 1.8 and -2.0 <= dp <= 5.0 and vr > accum_ratio:
+            accum_ratio = vr
+            accum_pct = dp
 
     short_pct = det.get("short_pct", 0.0)
     short_ratio = det.get("short_ratio", 0.0)
     concepts = []
 
-    # 1) 숏스퀴즈 초입형 (공매도 비중 높거나 낙폭 과대 + 거래량 급증 양봉 반전)
-    has_short_fuel = (short_pct >= 10.0) or (dd60 <= -14.0 and ret20 <= -4.0)
-    if has_short_fuel and day_pct >= 2.2 and cur >= opens[-1] and cur >= ma5 and vol_ratio >= 1.35:
-        sc = 58.0 + min(15.0, day_pct * 1.4) + min(12.0, (vol_ratio - 1.0) * 5.0)
+    # 1) 숏스퀴즈 초입형 (공매도 비중 높거나 60일 고점 대비 -10%↓ 낙폭 구간에서 반전)
+    has_short_fuel = (short_pct >= 8.0) or (dd60 <= -10.0)
+    if has_short_fuel and (day_pct >= 1.5 or ret5 >= 3.0) and cur >= ma5 and vol_ratio >= 1.1:
+        sc = 57.0 + min(16.0, max(day_pct, ret5 * 0.5) * 1.4) + min(12.0, max(0.0, vol_ratio - 0.9) * 6.0)
         if short_pct >= 15.0:
             sc += 11.0
-        elif short_pct >= 10.0:
+        elif short_pct >= 8.0:
             sc += 6.0
-        if short_ratio >= 3.5:
+        if short_ratio >= 3.0:
             sc += 6.0
         if cur >= ma20:
             sc += 4.0
         r1 = (f"유통주식 대비 공매도 {short_pct:.1f}% · 상환일수 {short_ratio:.1f}일"
               if short_pct >= 5.0
-              else f"60일 고점 대비 {dd60:+.1f}% 낙폭 과대 구간에서 강한 반전")
+              else f"60일 고점 대비 {dd60:+.1f}% 낙폭 과대 구간에서 반전 시도")
         reasons = [
             r1,
-            f"거래량 평소 대비 {vol_ratio:.1f}배 터지며 {day_pct:+.1f}% 양봉 반등",
-            "단기 이평선(5일선) 돌파로 숏 포지션 손절·환매수 자극",
+            f"거래량 평소 대비 {vol_ratio:.1f}배 · 일간 {day_pct:+.1f}% (5일 {ret5:+.1f}%) 반등",
+            "5일 이동평균선 회복으로 숏 포지션 손절·환매수 자극",
         ]
         concepts.append(("숏스퀴즈 초입", sc, reasons))
 
-    # 2) 추세 돌파형
-    if cur > ma20 and ma20 >= ma60 * 0.99 and hi20 > 0 and cur >= hi20 * 0.99 and 1.5 <= day_pct <= 14.0 and vol_ratio >= 1.4:
-        sc = 56.0 + min(18.0, vol_ratio * 4.5) + min(12.0, day_pct * 1.1)
+    # 2) 추세 돌파형 (20일 전고점 근접/돌파)
+    if cur > ma20 and ma20 >= ma60 * 0.98 and hi20 > 0 and cur >= hi20 * 0.975 and day_pct >= 0.8 and vol_ratio >= 1.05:
+        sc = 56.0 + min(16.0, vol_ratio * 5.0) + min(12.0, day_pct * 1.2)
         reasons = [
-            f"20일 전고점(${hi20:,.2f}) 돌파 · 거래량 {vol_ratio:.1f}배 동반",
+            f"20일 전고점(${hi20:,.2f}) 근접·돌파 · 거래량 {vol_ratio:.1f}배 동반",
             f"거래대금 ${tr_mil:,.0f}M 유입으로 강한 매수세 집중",
             "정배열 상승 추세 속 1~3일 추가 모멘텀 기대",
         ]
         concepts.append(("추세 돌파", sc, reasons))
 
-    # 3) 조용한 매집형
-    if vol_ratio >= 2.1 and -1.5 <= day_pct <= 4.5 and cur >= ma20 * 0.97:
-        sc = 55.0 + min(22.0, (vol_ratio - 1.5) * 8.0) + (6.0 if cur >= ma20 else 0.0)
+    # 3) 조용한 매집형 (최근 5거래일 내 거래량 1.8배↑ + 가격 안정)
+    if accum_ratio >= 1.8 and cur >= ma20 * 0.96:
+        sc = 55.0 + min(22.0, (accum_ratio - 1.3) * 8.0) + (6.0 if cur >= ma20 else 0.0)
         reasons = [
-            f"거래량 {vol_ratio:.1f}배 급증에도 주가 {day_pct:+.1f}%로 매물 흡수",
+            f"최근 거래량 {accum_ratio:.1f}배 급증에도 주가 {accum_pct:+.1f}%로 매물 흡수",
             f"거래대금 ${tr_mil:,.0f}M 대량 손바뀜 후 가격 안정",
             f"60일 고점 대비 {dd60:+.1f}%로 추격 부담 적은 구간",
         ]
         concepts.append(("조용한 매집", sc, reasons))
 
     # 4) 눌림목 반등형
-    if cur > ma60 and ma20 > ma60 and -8.0 <= ret5 <= 1.0 and 0.8 <= day_pct <= 8.0 and cur >= opens[-1]:
-        sc = 55.0 + min(15.0, day_pct * 2.0) + (10.0 if abs((cur / ma20) - 1.0) <= 0.04 else 0.0)
+    if cur > ma60 and ma20 >= ma60 * 0.99 and -8.0 <= ret5 <= 2.0 and day_pct >= 0.4 and cur >= opens[-1]:
+        sc = 55.0 + min(15.0, day_pct * 2.2) + (10.0 if abs((cur / ma20) - 1.0) <= 0.045 else 0.0)
         reasons = [
-            f"상승 추세(20일>60일) 중 5일 조정({ret5:+.1f}%) 뒤 반등 양봉",
-            f"20일선(${ma20:,.2f}) 지지 확인 후 재상승 시도",
+            f"상승 추세(20일>60일) 중 단기 조정({ret5:+.1f}%) 뒤 반등 양봉",
+            f"20일선(${ma20:,.2f}) 부근 지지 확인 후 재상승 시도",
             "단기 과열을 식힌 자리라 손익비 양호",
         ]
         concepts.append(("눌림목 반등", sc, reasons))
+
+    # 5) 상대 강도 주도주 (하락·횡보장에서도 정배열·강세 유지)
+    if cur > ma5 and cur > ma20 and ma20 > ma60 and ret20 >= 4.0 and day_pct >= 0.3:
+        sc = 53.0 + min(18.0, ret20 * 0.8) + min(10.0, day_pct * 1.5)
+        reasons = [
+            f"20일 수익률 {ret20:+.1f}% · 완벽한 정배열(현재가>5일>20일>60일)",
+            f"거래대금 ${tr_mil:,.0f}M으로 시장 내 상대 강도 상위권",
+            "주도 추세가 살아 있어 1~3일 눌림·돌파 대응 유리",
+        ]
+        concepts.append(("상대 강도 주도", sc, reasons))
 
     if not concepts:
         return None
