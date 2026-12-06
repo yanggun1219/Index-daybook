@@ -1145,6 +1145,29 @@ function computePhaseForecast(baseP, opts) {
         // 원/달러 환율 하락(-)은 원화 강세(호재 +), 상승(+)은 원화 약세(악재 -)
         addSig(-o.fxPct * 1.2, 0.10, '원/달러 환율(역방향)');
       }
+      if (Number.isFinite(o.tnxPct)) {
+        // 미 국채 10년 금리 하락=호재, 급등=성장주/증시 부담
+        addSig(Math.max(-3.0, Math.min(3.0, -o.tnxPct * 0.45)), 0.10, '미 국채 10년 금리(역방향)');
+      }
+      if (Number.isFinite(o.cnyPct)) {
+        // 위안/달러 하락=위안화 강세(아시아·한국 증시 호재)
+        addSig(Math.max(-2.5, Math.min(2.5, -o.cnyPct * 1.4)), 0.08, '위안/달러 환율(역방향)');
+      }
+      if (Number.isFinite(o.jpyPct)) {
+        // 엔/달러 급락(엔화 강세)=엔캐리 청산 부담, 안정/완만 상승=위험선호
+        addSig(Math.max(-2.5, Math.min(2.5, o.jpyPct * 0.65)), 0.06, '엔/달러 환율(엔캐리)');
+      }
+      if (Number.isFinite(o.hgPct)) {
+        // 국제 구리(닥터 코퍼) 상승=글로벌 경기·한국 수출 호재
+        addSig(Math.max(-3.0, Math.min(3.0, o.hgPct * 0.55)), 0.08, '국제 구리 선물');
+      }
+      if (Number.isFinite(o.siPct)) {
+        addSig(Math.max(-2.5, Math.min(2.5, o.siPct * 0.30)), 0.04, '국제 은 선물');
+      }
+      if (Number.isFinite(o.btcPct)) {
+        // 비트코인 24H 위험선호 보조 지표
+        addSig(Math.max(-2.5, Math.min(2.5, o.btcPct * 0.25)), 0.06, '비트코인 24H 위험선호');
+      }
       // 주간 K200 선물은 오직 08:45~15:45 KST 장전 동시호가/장중일 때만 유효 (야간엔 낡은 전일 종가 차단!)
       if (isK200DaySessionKst(nowMs) && Number.isFinite(o.k200Pct)) {
         addSig(o.k200Pct, 0.55, '장전 코스피200 선물');
@@ -1161,6 +1184,21 @@ function computePhaseForecast(baseP, opts) {
     } else {
       addSig(o.nqPct, 0.70, '나스닥100 선물(NQ)');
       addSig(o.esPct, 0.25, 'S&P500 선물(ES)');
+      if (Number.isFinite(o.tnxPct)) {
+        addSig(Math.max(-3.0, Math.min(3.0, -o.tnxPct * 0.50)), 0.14, '미 국채 10년 금리(역방향)');
+      }
+      if (Number.isFinite(o.jpyPct)) {
+        addSig(Math.max(-2.5, Math.min(2.5, o.jpyPct * 0.55)), 0.06, '엔/달러 환율(엔캐리)');
+      }
+      if (Number.isFinite(o.hgPct)) {
+        addSig(Math.max(-2.5, Math.min(2.5, o.hgPct * 0.45)), 0.05, '국제 구리 선물');
+      }
+      if (Number.isFinite(o.siPct)) {
+        addSig(Math.max(-2.0, Math.min(2.0, o.siPct * 0.25)), 0.03, '국제 은 선물');
+      }
+      if (Number.isFinite(o.btcPct)) {
+        addSig(Math.max(-2.5, Math.min(2.5, o.btcPct * 0.25)), 0.07, '비트코인 24H 위험선호');
+      }
       if (Number.isFinite(o.perpPct)) {
         addSig(o.perpPct, 0.55, '24H 무기한 선물');
       }

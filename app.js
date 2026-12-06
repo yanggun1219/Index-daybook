@@ -444,6 +444,12 @@ function computeActiveIndex() {
     ixicPct: liveNasdaqPct,
     esPct: futObj.ES_pct,
     fxPct,
+    tnxPct: futObj.TNX_pct,
+    btcPct: futObj.BTC_pct,
+    jpyPct: futObj.JPY_pct,
+    cnyPct: futObj.CNY_pct,
+    siPct: futObj.SI_pct,
+    hgPct: futObj.HG_pct,
     k200Pct: futObj.K200_pct,
     investor: state.liveInvestors[key] || null,
     futFrgnEok: (key === 'KOSPI' && state.liveInvestors.FUTURES && Number.isFinite(state.liveInvestors.FUTURES.frgn)) ? state.liveInvestors.FUTURES.frgn : NaN
@@ -1305,6 +1311,10 @@ async function requestAiBrief() {
   if (Number.isFinite(fut.NQ_pct)) ctxParts.push(`나스닥선물 ${fmtSigned(fut.NQ_pct, '%')}`);
   if (Number.isFinite(fut.EWY_pct)) ctxParts.push(`EWY ${fmtSigned(fut.EWY_pct, '%')}`);
   if (Number.isFinite(fut.K200_pct)) ctxParts.push(`코스피200선물 ${fmtSigned(fut.K200_pct, '%')}`);
+  if (Number.isFinite(fut.TNX)) ctxParts.push(`미10년금리 ${fmtNum(fut.TNX, 2)}%(${fmtSigned(fut.TNX_pct, '%')})`);
+  if (Number.isFinite(fut.HG_pct)) ctxParts.push(`구리 ${fmtSigned(fut.HG_pct, '%')}`);
+  if (Number.isFinite(fut.JPY_pct)) ctxParts.push(`엔/달러 ${fmtSigned(fut.JPY_pct, '%')}`);
+  if (Number.isFinite(fut.CNY_pct)) ctxParts.push(`위안/달러 ${fmtSigned(fut.CNY_pct, '%')}`);
   if (state.liveInvestors.FUTURES && Number.isFinite(state.liveInvestors.FUTURES.frgn)) ctxParts.push(`코스피200 외인선물 ${fmtEok(state.liveInvestors.FUTURES.frgn)}`);
   if (isStock && sp && sp.leverageEtf) ctxParts.push(`${sp.leverageEtf.name} ${fmtSigned(sp.leverageEtf.pct, '%')} (괴리 ${fmtSigned(sp.leverageEtf.disparityPct, '%')}, ${sp.leverageEtf.rebalLabel})`);
   if (!isStock && state.liveInvestors[state.tab]) {
@@ -1800,7 +1810,13 @@ function renderDrawer() {
       { label: '나스닥100 선물', val: fut.NQ_pct, sub: fut.NQ ? fmtNum(fut.NQ, 1) : '-' },
       { label: 'S&P500 선물', val: fut.ES_pct, sub: fut.ES ? fmtNum(fut.ES, 1) : '-' },
       { label: fut.CL_weekend ? 'WTI 유가 (24H)' : 'WTI 유가', val: fut.CL_pct, sub: fut.CL ? '$' + fmtNum(fut.CL, 2) : '-' },
-      { label: '비트코인 24H', val: fut.BTC_pct, sub: fut.BTC ? '$' + fmtNum(fut.BTC, 0) : '-' }
+      { label: '비트코인 24H', val: fut.BTC_pct, sub: fut.BTC ? '$' + fmtNum(fut.BTC, 0) : '-' },
+      { label: '미 국채 10년', val: fut.TNX_pct, sub: fut.TNX ? fmtNum(fut.TNX, 2) + '%' : '-' },
+      { label: 'VIX 공포지수', val: fut.VIX_pct, sub: fut.VIX ? fmtNum(fut.VIX, 2) + 'pt' : '-' },
+      { label: '엔/달러 (JPY)', val: fut.JPY_pct, sub: fut.JPY ? fmtNum(fut.JPY, 2) : '-' },
+      { label: '위안/달러 (CNY)', val: fut.CNY_pct, sub: fut.CNY ? fmtNum(fut.CNY, 3) : '-' },
+      { label: '국제 구리 (HG)', val: fut.HG_pct, sub: fut.HG ? '$' + fmtNum(fut.HG, 2) : '-' },
+      { label: '국제 은 (SI)', val: fut.SI_pct, sub: fut.SI ? '$' + fmtNum(fut.SI, 2) : '-' }
     ];
     let html = `<div class="grid grid-cols-3 gap-2">`;
     for (const fi of futItems) {
@@ -2610,6 +2626,12 @@ async function fetchStockData(query, silent = false) {
       ixicPct: state.liveIndices.NASDAQ ? state.liveIndices.NASDAQ.pct : NaN,
       esPct: fut.ES_pct,
       k200Pct: fut.K200_pct,
+      tnxPct: fut.TNX_pct,
+      btcPct: fut.BTC_pct,
+      jpyPct: fut.JPY_pct,
+      cnyPct: fut.CNY_pct,
+      siPct: fut.SI_pct,
+      hgPct: fut.HG_pct,
       peerAvgPct: computeLatestPeerAvgPct(data.peers),
       nxtPrePct: getNxtPrePct(data),
       perpPct: data.perp ? data.perp.pct : NaN,
@@ -2689,6 +2711,12 @@ function bindEvents() {
         nqPct: fut.NQ_pct,
         esPct: fut.ES_pct,
         k200Pct: fut.K200_pct,
+      tnxPct: fut.TNX_pct,
+      btcPct: fut.BTC_pct,
+      jpyPct: fut.JPY_pct,
+      cnyPct: fut.CNY_pct,
+      siPct: fut.SI_pct,
+      hgPct: fut.HG_pct,
         peerAvgPct: computeLatestPeerAvgPct(data.peers),
         nxtPrePct: getNxtPrePct(data),
         perpPct: data.perp ? data.perp.pct : NaN,
