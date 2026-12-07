@@ -168,6 +168,8 @@ def fetch_stock_detail(item):
     frgn_3d = 0
     orgn_3d = 0
     frgn_d0 = 0
+    orgn_d0 = 0
+    deal_date = ""
     frgn_prev = 0
     frgn_sell_days = 0
     try:
@@ -186,6 +188,8 @@ def fetch_stock_detail(item):
             orgn_3d += parse_num(d.get("organPureBuyQuant"))
         if deal:
             frgn_d0 = parse_num(deal[0].get("foreignerPureBuyQuant"))
+            orgn_d0 = parse_num(deal[0].get("organPureBuyQuant"))
+            deal_date = str(deal[0].get("bizdate") or "").strip()
             for d in deal[1:5]:
                 fv = parse_num(d.get("foreignerPureBuyQuant"))
                 frgn_prev += fv
@@ -205,6 +209,8 @@ def fetch_stock_detail(item):
         "frgn_3d": frgn_3d,
         "orgn_3d": orgn_3d,
         "frgn_d0": frgn_d0,
+        "orgn_d0": orgn_d0,
+        "deal_date": deal_date,
         "frgn_prev": frgn_prev,
         "frgn_sell_days": frgn_sell_days,
     }
@@ -286,8 +292,12 @@ def score_candidate(det):
 
     frgn_3d = det["frgn_3d"]
     orgn_3d = det["orgn_3d"]
-    both_buy = frgn_3d > 0 and orgn_3d > 0
-    any_inst_buy = (frgn_3d + orgn_3d) > 0
+    frgn_d0 = det.get("frgn_d0", 0)
+    orgn_d0 = det.get("orgn_d0", 0)
+    deal_date = det.get("deal_date", "")
+    # 진짜 쌍끌이: 최근 3일 누적뿐 아니라 가장 최근 거래일(당일)도 외인·기관 모두 순매수여야 인정
+    both_buy = (frgn_d0 > 0 and orgn_d0 > 0 and frgn_3d > 0 and orgn_3d > 0)
+    any_inst_buy = (frgn_3d + orgn_3d) > 0 and (frgn_d0 + orgn_d0) > 0
 
     # 너무 급등(+16% 이상)하거나 20일 대비 과열(+28% 이상)은 제외
     if day_pct > 16.0 or day_pct < -6.0:
@@ -323,7 +333,7 @@ def score_candidate(det):
         if cur > ma20 > ma60:
             sc += 8.0
         reasons = [
-            f"최근 3일 외국인({frgn_3d:+,.0f}주)·기관({orgn_3d:+,.0f}주) 동반 순매수",
+            f"최근일({deal_date[-4:-2]}/{deal_date[-2:]}) 외인({frgn_d0:+,.0f})·기관({orgn_d0:+,.0f}) + 3일 누적 외인({frgn_3d:+,.0f})·기관({orgn_3d:+,.0f}) 쌍끌이" if len(deal_date) >= 8 else f"당일 외인({frgn_d0:+,.0f}주)·기관({orgn_d0:+,.0f}주) 및 3일 동반 순매수",
             f"거래대금 {det['tr_eok']:,.0f}억 유입 · 20일선 상회 흐름",
             "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성",
         ]
