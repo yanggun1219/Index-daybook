@@ -1608,7 +1608,7 @@ function renderScanBox() {
   const sd = state.scanData;
   const picks = Array.isArray(sd.topPicks) ? sd.topPicks : [];
   let html = `<div class="flex items-center justify-between gap-2">
-    <div class="text-[11px] font-black">🔥 매수 후보 TOP ${picks.length} <span class="font-bold opacity-55">(${sd.modeLabel || '실시간'} · ${sd.scannedCount || 0}종목)</span></div>
+    <div class="text-[11px] font-black">🔥 초입 매수 후보 TOP ${picks.length} <span class="font-bold opacity-55">(${sd.modeLabel || '실시간'} · ${sd.scannedCount || 0}종목)</span></div>
     <button id="btn-scan-close" type="button" class="text-[10px] font-bold opacity-55">닫기</button>
   </div>`;
   if (!picks.length) {
@@ -1622,7 +1622,7 @@ function renderScanBox() {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md" style="background-color:${sCol}1A; color:${sCol};">${idx + 1}위</span>
-            <span class="text-xs font-extrabold truncate">${pk.isFav ? '★ ' : ''}${pk.name}</span>
+            <span class="text-xs font-extrabold truncate">${pk.isFav ? '★ ' : ''}${pk.name}</span>${pk.isPick ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:rgba(99,102,241,0.16); color:${state.dark ? '#A5B4FC' : '#4338CA'};">18시추천</span>` : ''}
           </div>
           <div class="text-[10px] font-semibold opacity-65 truncate mt-0.5">${pk.reason}</div>
         </div>
@@ -1751,6 +1751,35 @@ function renderScalpCard() {
         </div>
       </div>`;
     })() : ''}
+    ${(() => {
+      if (state.tab !== 'STOCK' || !state.stockData || !state.stockData.kiwoomFlow) return '';
+      const kf = state.stockData.kiwoomFlow;
+      const p = kf.program;
+      const s = kf.short;
+      if (!p && !s) return '';
+      const snapCur = getCurrentAssetSnapshot().price;
+      const pVal = p && Number.isFinite(p.netAmtEok) ? p.netAmtEok : null;
+      const pCol = pVal === null ? c.muted : (pVal >= 0 ? c.up : c.down);
+      const pDiffTxt = (p && Number.isFinite(p.netDiffEok)) ? ` (직전 ${p.netDiffEok >= 0 ? '+' : ''}${p.netDiffEok}억)` : '';
+      const sAvg = s && Number.isFinite(s.avgPrice) && s.avgPrice > 0 ? s.avgPrice : null;
+      const aboveShort = sAvg && Number.isFinite(snapCur) && snapCur > sAvg;
+      return `<div class="mt-2.5 p-2.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]" style="${tileStyle}">
+        ${pVal !== null ? `<div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-bold opacity-60">⚡ 키움 프로그램 순매수 ${p.tm ? `(${p.tm.slice(0,5)})` : ''}</div>
+            <div class="text-xs font-black tabular mt-0.5" style="color:${pCol}">${pVal >= 0 ? '+' : ''}${pVal}억<span class="text-[10px] font-bold opacity-70">${pDiffTxt}</span></div>
+          </div>
+          <span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:${pCol}1A; color:${pCol};">${pVal >= 0 ? '프로그램 유입' : '프로그램 매도'}</span>
+        </div>` : ''}
+        ${s ? `<div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-bold opacity-60">📉 공매도 비중 ${s.dt ? `(${s.dt.slice(5)})` : ''}</div>
+            <div class="text-xs font-black tabular mt-0.5">${Number.isFinite(s.weightPct) ? s.weightPct.toFixed(2) + '%' : '-'}${sAvg ? ` · <span class="opacity-75">평균 ${fmtNum(sAvg, 0)}원</span>` : ''}</div>
+          </div>
+          ${sAvg ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:${aboveShort ? c.up + '1A' : c.muted + '22'}; color:${aboveShort ? c.up : c.muted};">${aboveShort ? '평균가 돌파·숏커버' : '평균가 하회'}</span>` : ''}
+        </div>` : ''}
+      </div>`;
+    })()}
     ${(() => {
       const snapKey = getCurrentAssetSnapshot().key;
       const cached = state.aiBriefCache[snapKey];
