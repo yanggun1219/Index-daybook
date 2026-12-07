@@ -198,6 +198,32 @@ def fetch_stock_detail(item):
     except Exception:
         pass
 
+
+    # 2b) 오라클 중계 서버(한투 FHKST01010900)가 설정돼 있으면 당일 확정 외인·기관 수급 우선 적용
+    oracle_url = os.environ.get("ORACLE_RELAY_URL", "").strip().rstrip("/")
+    oracle_sec = os.environ.get("ORACLE_RELAY_SECRET", "").strip()
+    if oracle_url:
+        try:
+            oreq = urllib.request.Request(
+                f"{oracle_url}/kis/investor?code={code}",
+                headers={"X-Relay-Secret": oracle_sec, "User-Agent": "IndexDaybookScanner/1.0"},
+            )
+            with urllib.request.urlopen(oreq, timeout=5.0) as oresp:
+                odata = json.loads(oresp.read().decode("utf-8", errors="replace"))
+            orows = odata.get("rows") if isinstance(odata, dict) and odata.get("ok") else None
+            if isinstance(orows, list) and orows:
+                o_date = str(orows[0].get("date") or "").strip()
+                if o_date and (not deal_date or o_date >= deal_date):
+                    deal_date = o_date
+                    frgn_d0 = parse_num(orows[0].get("frgnQty"))
+                    orgn_d0 = parse_num(orows[0].get("orgnQty"))
+                    frgn_3d = sum(parse_num(r.get("frgnQty")) for r in orows[:3])
+                    orgn_3d = sum(parse_num(r.get("orgnQty")) for r in orows[:3])
+                    frgn_prev = sum(parse_num(r.get("frgnQty")) for r in orows[1:5])
+                    frgn_sell_days = sum(1 for r in orows[1:5] if parse_num(r.get("frgnQty")) < 0)
+        except Exception:
+            pass
+
     last_c, last_v = rows[-1][4], rows[-1][5]
     eff_tr_eok = item["tr_eok"] if item["tr_eok"] > 0 else (last_c * last_v) / 1e8
     return {
