@@ -1138,6 +1138,7 @@ function computePhaseForecast(baseP, opts) {
         usTech = o.nqPct;
       }
 
+      if (Number.isFinite(o.krxNightPct)) addSig(o.krxNightPct, 1.35, 'KRX 야간선물 실시간');
       if (usCashFresh) addSig(o.ewyPct, 0.45, '야간 MSCI 한국(EWY)');
       addSig(usTech, usCashFresh ? 0.35 : 0.45, usCashFresh ? '미국 나스닥 실시간/선물' : '나스닥100 실시간 선물');
       addSig(o.esPct, 0.10, 'S&P500 선물(ES)');

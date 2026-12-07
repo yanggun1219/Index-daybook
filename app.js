@@ -439,6 +439,7 @@ function computeActiveIndex() {
     vol: f ? f.vol : 1.3,
     curPrice,
     todayOpen,
+    krxNightPct: futObj.KRX_NIGHT_pct,
     ewyPct: futObj.EWY_pct,
     nqPct: futObj.NQ_pct,
     ixicPct: liveNasdaqPct,
@@ -709,6 +710,7 @@ function renderContextPanel() {
     const fut = state.marketsData.FUTURES || {};
     const fx = state.liveIndices && Number.isFinite(state.liveIndices.USDKRW) ? state.liveIndices.USDKRW : null;
     const cards = [
+      ...(Number.isFinite(fut.KRX_NIGHT_pct) ? [{ label: '🌙 KRX 야간선물', val: fmtSigned(fut.KRX_NIGHT_pct, '%'), sub: `${fmtNum(fut.KRX_NIGHT, 2)}${fut.KRX_NIGHT_time ? ' · ' + fut.KRX_NIGHT_time.slice(0,5) : ''}`, col: fut.KRX_NIGHT_pct >= 0 ? c.up : c.down }] : []),
       { label: '야간 한국(EWY)', val: fmtSigned(fut.EWY_pct, '%'), sub: fut.EWY ? '$' + fmtNum(fut.EWY, 2) : '야간 대리지표', col: Number.isFinite(fut.EWY_pct) ? (fut.EWY_pct >= 0 ? c.up : c.down) : c.muted },
       { label: '코스피200 선물', val: fmtSigned(fut.K200_pct, '%'), sub: fut.K200 ? fmtNum(fut.K200, 2) : '주간 기준', col: Number.isFinite(fut.K200_pct) ? (fut.K200_pct >= 0 ? c.up : c.down) : c.muted },
       { label: '원/달러 환율', val: fx ? fmtNum(fx, 1) + '원' : '-', sub: '야간 외환', col: c.text }
@@ -1309,6 +1311,7 @@ async function requestAiBrief() {
 
   const ctxParts = [];
   if (Number.isFinite(fut.NQ_pct)) ctxParts.push(`나스닥선물 ${fmtSigned(fut.NQ_pct, '%')}`);
+  if (Number.isFinite(fut.KRX_NIGHT_pct)) ctxParts.push(`KRX야간선물 ${fmtNum(fut.KRX_NIGHT, 2)}(${fmtSigned(fut.KRX_NIGHT_pct, '%')})`);
   if (Number.isFinite(fut.EWY_pct)) ctxParts.push(`EWY ${fmtSigned(fut.EWY_pct, '%')}`);
   if (Number.isFinite(fut.K200_pct)) ctxParts.push(`코스피200선물 ${fmtSigned(fut.K200_pct, '%')}`);
   if (Number.isFinite(fut.TNX)) ctxParts.push(`미10년금리 ${fmtNum(fut.TNX, 2)}%(${fmtSigned(fut.TNX_pct, '%')})`);
@@ -1835,6 +1838,7 @@ function renderDrawer() {
     const fut = state.marketsData.FUTURES || {};
     const futItems = [
       { label: '코스피200 선물', val: fut.K200_pct, sub: fut.K200 ? fmtNum(fut.K200, 2) : '-' },
+      ...(Number.isFinite(fut.KRX_NIGHT_pct) ? [{ label: '🌙 KRX 야간선물', val: fut.KRX_NIGHT_pct, sub: `${fmtNum(fut.KRX_NIGHT, 2)} (${fut.KRX_NIGHT_symbol || '선물'})` }] : []),
       { label: '야간 한국(EWY)', val: fut.EWY_pct, sub: fut.EWY ? '$' + fmtNum(fut.EWY, 2) : '대기' },
       { label: '나스닥100 선물', val: fut.NQ_pct, sub: fut.NQ ? fmtNum(fut.NQ, 1) : '-' },
       { label: 'S&P500 선물', val: fut.ES_pct, sub: fut.ES ? fmtNum(fut.ES, 1) : '-' },
@@ -2650,6 +2654,7 @@ async function fetchStockData(query, silent = false) {
       vol: analysis ? analysis.vol10 : 2.1,
       curPrice: last ? last[1] : NaN,
       todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+      krxNightPct: fut.KRX_NIGHT_pct,
       ewyPct: fut.EWY_pct,
       nqPct: fut.NQ_pct,
       ixicPct: state.liveIndices.NASDAQ ? state.liveIndices.NASDAQ.pct : NaN,
@@ -2736,6 +2741,7 @@ function bindEvents() {
         vol: state.stockAnalysis ? state.stockAnalysis.vol10 : 2.1,
         curPrice: last ? last[1] : NaN,
         todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+        krxNightPct: fut.KRX_NIGHT_pct,
         ewyPct: fut.EWY_pct,
         nqPct: fut.NQ_pct,
         esPct: fut.ES_pct,
