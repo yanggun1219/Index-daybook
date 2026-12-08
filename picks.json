@@ -1,9 +1,9 @@
 {
   "scan_date": "2026-12-08",
-  "updated_kst": "2026-12-08 19:13 KST",
-  "universe_count": 2074,
+  "updated_kst": "2026-12-08 19:18 KST",
+  "universe_count": 2072,
   "candidate_count": 53,
-  "qualified_count": 4,
+  "qualified_count": 5,
   "picks": [
     {
       "code": "005490",
@@ -12,19 +12,19 @@
       "sector": "기타",
       "concept": "숏커버링 초입",
       "score": 85,
-      "price": 289000,
-      "pct": 7.43,
-      "tr_eok": 1459,
-      "vol_ratio": 2.53,
-      "entry_price": 289000,
-      "target_price": 305162,
+      "price": 290000,
+      "pct": 7.81,
+      "tr_eok": 1464,
+      "vol_ratio": 2.54,
+      "entry_price": 290000,
+      "target_price": 306207,
       "target_pct": 5.6,
-      "stop_price": 277364,
+      "stop_price": 278331,
       "stop_pct": -4.0,
       "reasons": [
-        "60일 고점 대비 -15.5% · 20일 +7.2% 낙폭 과대 구간",
+        "60일 고점 대비 -15.2% · 20일 +7.6% 낙폭 과대 구간",
         "매도 우위(3일 매도)였던 외국인이 오늘 +18,423주 순매수 급반전",
-        "거래량 2.5배 동반 반등(+7.4%)으로 5일선 돌파 · 숏 환매수 자극"
+        "거래량 2.5배 동반 반등(+7.8%)으로 5일선 돌파 · 숏 환매수 자극"
       ]
     },
     {
@@ -36,7 +36,7 @@
       "score": 81,
       "price": 279000,
       "pct": 4.69,
-      "tr_eok": 2592,
+      "tr_eok": 2594,
       "vol_ratio": 2.38,
       "entry_price": 279000,
       "target_price": 298181,
@@ -45,8 +45,30 @@
       "stop_pct": -4.5,
       "reasons": [
         "20일 전고점(277,000원) 돌파 시도 · 거래량 2.4배 동반",
-        "거래대금 2,592억으로 시장 자금 집중",
+        "거래대금 2,594억으로 시장 자금 집중",
         "외인·기관 수급 뒷받침으로 추가 슈팅 여력"
+      ]
+    },
+    {
+      "code": "068270",
+      "name": "셀트리온",
+      "market": "KOSPI",
+      "sector": "기타",
+      "concept": "눌림목 반등",
+      "score": 78,
+      "price": 219000,
+      "pct": 0.69,
+      "tr_eok": 769,
+      "vol_ratio": 0.66,
+      "entry_price": 219000,
+      "target_price": 227313,
+      "target_pct": 3.8,
+      "stop_price": 213014,
+      "stop_pct": -2.7,
+      "reasons": [
+        "상승 추세(20일>60일) 중 5일 조정(-1.4%) 뒤 반등 양봉 출현",
+        "20일 이동평균선(214,500원) 지지 확인",
+        "눌림 구간에서 수급 재유입으로 손익비 양호"
       ]
     },
     {
@@ -58,7 +80,7 @@
       "score": 75,
       "price": 89600,
       "pct": 3.23,
-      "tr_eok": 2328,
+      "tr_eok": 2332,
       "vol_ratio": 1.64,
       "entry_price": 89600,
       "target_price": 95760,
