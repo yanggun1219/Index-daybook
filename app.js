@@ -1345,6 +1345,13 @@ async function requestAiBrief() {
   if (Number.isFinite(fut.NQ_pct)) ctxParts.push(`나스닥선물 ${fmtSigned(fut.NQ_pct, '%')}`);
   if (Number.isFinite(fut.KRX_NIGHT_pct)) ctxParts.push(`KRX야간선물 ${fmtNum(fut.KRX_NIGHT, 2)}(${fmtSigned(fut.KRX_NIGHT_pct, '%')})`);
   if (Number.isFinite(fut.EWY_pct)) ctxParts.push(`EWY ${fmtSigned(fut.EWY_pct, '%')}`);
+  if (isStock && sp && sp.kiwoomFlow) {
+    const kp = sp.kiwoomFlow.program;
+    const ks = sp.kiwoomFlow.short;
+    if (kp && Number.isFinite(kp.netAmtEok)) ctxParts.push(`키움프로그램 ${kp.netAmtEok >= 0 ? '+' : ''}${kp.netAmtEok}억`);
+    if (ks && Number.isFinite(ks.avgPrice)) ctxParts.push(`공매도평균가 ${fmtNum(ks.avgPrice, 0)}원(비중 ${ks.weightPct}%)`);
+  }
+
   if (Number.isFinite(fut.K200_pct)) ctxParts.push(`코스피200선물 ${fmtSigned(fut.K200_pct, '%')}`);
   if (Number.isFinite(fut.TNX)) ctxParts.push(`미10년금리 ${fmtNum(fut.TNX, 2)}%(${fmtSigned(fut.TNX_pct, '%')})`);
   if (Number.isFinite(fut.HG_pct)) ctxParts.push(`구리 ${fmtSigned(fut.HG_pct, '%')}`);
@@ -2393,16 +2400,22 @@ function renderAll() {
   // Phase pill + switch button
   const phasePill = document.getElementById('phase-pill');
   const phaseSwitch = document.getElementById('btn-phase-switch');
+  const kstNowH = new Date(Date.now() + 9 * 3600 * 1000);
+  const kstMinsNow = kstNowH.getUTCHours() * 60 + kstNowH.getUTCMinutes();
+  const isNxtAfter = (!isStock ? (state.tab !== 'NASDAQ') : (state.stockPayload && state.stockPayload.isKr))
+    && kstNowH.getUTCDay() >= 1 && kstNowH.getUTCDay() <= 5 && kstMinsNow >= 930 && kstMinsNow < 1200;
   if (phase === 'preopen') {
-    phasePill.textContent = '● 장전 · 다음 시초가 예측';
+    phasePill.textContent = isNxtAfter ? '● NXT 애프터 · 내일 시초가/홀드' : '● 장전 · 다음 시초가 예측';
     phasePill.style.backgroundColor = d ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.07)';
     phasePill.style.color = d ? '#E2E8F0' : '#334155';
     phaseSwitch.textContent = '장중 종가 보기';
+    phaseSwitch.style.display = 'none';
   } else {
-    phasePill.textContent = '● 장중 · 오늘 종가 예측';
+    phasePill.textContent = '● 장중 · 현재가 대비 마감 예측';
     phasePill.style.backgroundColor = sigColor + '22';
     phasePill.style.color = sigColor;
     phaseSwitch.textContent = '내일 시초가 미리보기';
+    phaseSwitch.style.display = '';
   }
 
   document.getElementById('hero-name').textContent = nameStr;
@@ -2475,13 +2488,6 @@ function renderAll() {
     deltaEl.textContent = '-';
     deltaEl.style.color = c.muted;
   } else if (pr) {
-    subEl.textContent = pr.subLabel;
-    if (dir === 'flat') {
-      headEl.innerHTML = `${pr.headlinePrefix} <span style="color:${sigColor}">관망 구간</span>입니다`;
-    } else {
-      const word = dir === 'up' ? '상승' : '하락';
-      headEl.innerHTML = `${pr.headlinePrefix} <span style="color:${sigColor}">${word}할 예정</span>입니다`;
-    }
     const sc = Number.isFinite(pr.dirScore) ? pr.dirScore : (Number.isFinite(pr.p) ? Math.max(-100, Math.min(100, Math.round((pr.p - 0.5) * 200))) : 0);
     const candlesNow = getCandlesForView().slice(-15);
     const fcNow = buildForecastCandle(candlesNow, todayOpen, phase === 'intraday', curPrice);
@@ -2490,10 +2496,41 @@ function renderAll() {
     const pfx = isStock && state.stockPayload && state.stockPayload.currency !== 'KRW' ? '$' : '';
     const ufx = isStock && state.stockPayload && state.stockPayload.currency === 'KRW' ? '원' : '';
 
+    const remPct = (fcNow && Number.isFinite(curPrice) && curPrice > 0) ? ((fcNow.close / curPrice) - 1) * 100 : NaN;
+    const remCol = Number.isFinite(remPct) ? (remPct >= 0.25 ? c.up : remPct <= -0.25 ? c.down : c.flat) : sigColor;
+    if (phase === 'intraday') {
+      subEl.textContent = '현재가 대비 오늘 15:30 마감 예상';
+      if (Number.isFinite(remPct)) {
+        if (remPct >= 0.25) headEl.innerHTML = `현재가 대비 <span style="color:${c.up}">▲ +${remPct.toFixed(2)}% 추가 상승</span> 예상`;
+        else if (remPct <= -0.25) headEl.innerHTML = `현재가 대비 <span style="color:${c.down}">▼ ${remPct.toFixed(2)}% 눌림 주의</span>`;
+        else headEl.innerHTML = `현재가 부근 <span style="color:${c.flat}">보합 마감</span> 예상`;
+      } else {
+        headEl.innerHTML = `현재가 대비 <span style="color:${sigColor}">${dir === 'up' ? '상승 우세' : dir === 'down' ? '약세 주의' : '관망 구간'}</span>`;
+      }
+    } else if (isNxtAfter) {
+      subEl.textContent = 'NXT 현재가 대비 내일 09:00 시초가 · 홀드 판단';
+      if (Number.isFinite(remPct)) {
+        if (remPct >= 0.35) headEl.innerHTML = `현재가 대비 <span style="color:${c.up}">▲ +${remPct.toFixed(2)}% · 내일 홀드 유리</span>`;
+        else if (remPct <= -0.35) headEl.innerHTML = `현재가 대비 <span style="color:${c.down}">▼ ${remPct.toFixed(2)}% · 20시 전 정리 검토</span>`;
+        else headEl.innerHTML = `현재가 부근 <span style="color:${c.flat}">보합 출발 · 분할 대응</span>`;
+      } else {
+        headEl.innerHTML = `내일 시초가 <span style="color:${sigColor}">${dir === 'up' ? '홀드 유리' : dir === 'down' ? '정리 검토' : '관망'}</span>`;
+      }
+    } else {
+      subEl.textContent = '현재가 대비 다음 거래일 시초가 예상';
+      if (Number.isFinite(remPct)) {
+        if (remPct >= 0.25) headEl.innerHTML = `현재가 대비 <span style="color:${c.up}">▲ +${remPct.toFixed(2)}% 갭상승</span> 예상`;
+        else if (remPct <= -0.25) headEl.innerHTML = `현재가 대비 <span style="color:${c.down}">▼ ${remPct.toFixed(2)}% 갭하락</span> 주의`;
+        else headEl.innerHTML = `현재가 부근 <span style="color:${c.flat}">보합 출발</span> 예상`;
+      } else {
+        headEl.innerHTML = `다음 시초가 <span style="color:${sigColor}">${dir === 'up' ? '상승 우세' : dir === 'down' ? '하락 주의' : '관망'}</span>`;
+      }
+    }
+
     if (fcNow) {
-      if (targetLblEl) targetLblEl.textContent = phase === 'intraday' ? '예상 종가' : '예상 시초가';
+      if (targetLblEl) targetLblEl.textContent = phase === 'intraday' ? '예상 종가' : '내일 예상 시초가';
       scoreEl.textContent = pfx + fmtNum(fcNow.close, decP) + ufx;
-      scoreEl.style.color = dir === 'up' ? c.up : dir === 'down' ? c.down : c.flat;
+      scoreEl.style.color = remCol;
     } else {
       if (targetLblEl) targetLblEl.textContent = '방향 점수';
       scoreEl.textContent = (sc > 0 ? '+' : '') + sc;
