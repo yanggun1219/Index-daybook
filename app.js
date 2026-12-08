@@ -1077,10 +1077,15 @@ function evaluateScalpCheck(nowMs) {
   let c3Val = '집계 대기';
 
   if (pr.phase === 'intraday' && isKr) {
-    if (isStock && sp && sp.investor) {
+    if (isStock && sp && sp.kiwoomFlow && sp.kiwoomFlow.program && Number.isFinite(sp.kiwoomFlow.program.netAmtEok)) {
+      const pNet = sp.kiwoomFlow.program.netAmtEok;
+      c3Title = '키움 프로그램';
+      c3Pass = (dir === 'up' && pNet > 0) || (dir === 'down' && pNet < 0);
+      c3Val = pNet > 0 ? `유입 (+${pNet}억)` : pNet < 0 ? `매도 (${pNet}억)` : '보합 (0억)';
+    } else if (isStock && sp && sp.investor) {
       const net = (Number(sp.investor.frgnQty) || 0) + (Number(sp.investor.orgnQty) || 0);
       c3Pass = (dir === 'up' && net > 0) || (dir === 'down' && net < 0);
-      c3Val = net > 0 ? '같이 사는 중' : net < 0 ? '같이 파는 중' : '눈치 보기';
+      c3Val = net > 0 ? '같이 사는 중(가집계)' : net < 0 ? '같이 파는 중(가집계)' : '눈치 보기';
     } else if (!isStock && state.liveInvestors[state.tab]) {
       const inv = state.liveInvestors[state.tab];
       const net = (Number(inv.frgn) || 0) + (Number(inv.orgn) || 0);
