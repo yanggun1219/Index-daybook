@@ -743,21 +743,48 @@ function renderContextPanel() {
         </div>`;
       return;
     }
-    const inv = sp.investor;
-    const fCol = inv && Number.isFinite(inv.frgnQty) ? (inv.frgnQty >= 0 ? c.up : c.down) : c.muted;
-    const oCol = inv && Number.isFinite(inv.orgnQty) ? (inv.orgnQty >= 0 ? c.up : c.down) : c.muted;
+    const kf = sp.kiwoomFlow || null;
+    const kp = kf && kf.program ? kf.program : null;
+    const ks = kf && kf.short ? kf.short : null;
+    const kl = kf && kf.lending ? kf.lending : null;
+    const snapCur = getCurrentAssetSnapshot().price;
+    const pNet = kp && Number.isFinite(kp.netAmtEok) ? kp.netAmtEok : null;
+    const pCol = pNet === null ? c.muted : (pNet > 0 ? c.up : pNet < 0 ? c.down : c.flat);
+    const pArrow = pNet === null ? '' : (pNet > 0 ? '▲ ' : pNet < 0 ? '▼ ' : '— ');
+    const pSub = (kp && Number.isFinite(kp.netDiffEok))
+      ? `직전 ${kp.netDiffEok >= 0 ? '+' : ''}${kp.netDiffEok}억${kp.tm ? ' · ' + kp.tm.slice(0,5) : ''}`
+      : (kp && kp.tm ? kp.tm.slice(0,5) + ' 기준' : '실시간 체결');
+    const sAvg = ks && Number.isFinite(ks.avgPrice) && ks.avgPrice > 0 ? ks.avgPrice : null;
+    const aboveShort = sAvg && Number.isFinite(snapCur) && snapCur > sAvg;
+    const sCol = sAvg ? (aboveShort ? c.up : c.muted) : c.muted;
+    const lRepay = kl && Number.isFinite(kl.repayQty) ? kl.repayQty : null;
+    const lBal = kl && Number.isFinite(kl.balQty) ? kl.balQty : null;
+    const thirdTitle = lRepay !== null ? '대차 상환 · 잔고' : '프로그램 매수 / 매도';
+    const thirdVal = lRepay !== null
+      ? `상환 ${fmtNum(lRepay, 0)}주`
+      : (kp && Number.isFinite(kp.buyAmtEok) ? `${kp.buyAmtEok}억 / ${kp.sellAmtEok}억` : '집계 대기');
+    const thirdSub = lBal !== null
+      ? `잔고 ${fmtNum(lBal, 0)}주${kl.dt ? ' (' + kl.dt.slice(4,6) + '/' + kl.dt.slice(6,8) + ')' : ''}`
+      : (sp.sessionTag || 'KRX 실시간');
     box.innerHTML = `<div class="flex items-center justify-between mb-2.5">
-        <span class="text-xs font-extrabold">실시간 종목 수급 추정</span>
+        <span class="text-xs font-extrabold">⚡ 키움 실시간 수급</span>
         <span class="text-[10px] font-bold opacity-55">${sp.sessionTag || 'KRX·NXT 통합'}</span>
       </div>
-      <div class="grid grid-cols-2 gap-2 text-center">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
         <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-          <div class="text-[10px] font-bold opacity-65">외국인 (가집계)</div>
-          <div class="text-sm font-black tabular mt-0.5" style="color:${fCol}">${inv ? fmtQty(inv.frgnQty) : '집계 대기'}</div>
+          <div class="text-[10px] font-bold opacity-65">프로그램 순매수</div>
+          <div class="text-sm font-black tabular mt-0.5" style="color:${pCol}">${pNet !== null ? `${pArrow}${pNet >= 0 ? '+' : ''}${pNet}억` : '집계 대기'}</div>
+          <div class="text-[9.5px] font-bold opacity-55 mt-0.5">${pSub}</div>
         </div>
         <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-          <div class="text-[10px] font-bold opacity-65">기관 (가집계)</div>
-          <div class="text-sm font-black tabular mt-0.5" style="color:${oCol}">${inv ? fmtQty(inv.orgnQty) : '집계 대기'}</div>
+          <div class="text-[10px] font-bold opacity-65">공매도 비중 · 평균가</div>
+          <div class="text-sm font-black tabular mt-0.5" style="color:${sCol}">${ks && Number.isFinite(ks.weightPct) ? ks.weightPct.toFixed(2) + '%' : '대기'}${sAvg ? ' · ' + fmtNum(sAvg, 0) : ''}</div>
+          <div class="text-[9.5px] font-bold opacity-65 mt-0.5">${sAvg ? (aboveShort ? '★ 평균가 돌파(숏커버)' : '· 평균가 하회') : (ks && ks.dt ? ks.dt.slice(5) : '-')}</div>
+        </div>
+        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+          <div class="text-[10px] font-bold opacity-65">${thirdTitle}</div>
+          <div class="text-xs font-black tabular mt-1">${thirdVal}</div>
+          <div class="text-[9.5px] font-bold opacity-55 mt-0.5">${thirdSub}</div>
         </div>
       </div>` + (sp.leverageEtf ? (() => {
         const le = sp.leverageEtf;
