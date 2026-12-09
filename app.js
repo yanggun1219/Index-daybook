@@ -1460,6 +1460,23 @@ async function fetchDailyPicks(force = false) {
   }
 }
 
+async function fetchOracleStats(force = false) {
+  if (!state.workerUrl) return;
+  if (state.oracleStatsLoading) return;
+  if (!force && state.oracleStats && (Date.now() - (state.oracleStatsAt || 0)) < 60000) return;
+  state.oracleStatsLoading = true;
+  try {
+    const res = await fetch(`${state.workerUrl.replace(/\/+$/, '')}/stats`, { cache: 'no-store' });
+    if (res.ok) {
+      state.oracleStats = await res.json();
+      state.oracleStatsAt = Date.now();
+    }
+  } catch (_) {} finally {
+    state.oracleStatsLoading = false;
+    if (state.tab === 'PICKS') renderPicksView();
+  }
+}
+
 function renderPicksView() {
   const box = document.getElementById('picks-view');
   if (!box) return;
@@ -1588,23 +1605,92 @@ function renderPicksView() {
     </div>`;
   }
 
-  if (hist.length) {
-    html += `<div class="rounded-[24px] p-4 space-y-2" style="${cardStyle}">
-      <div class="text-xs font-black">직전 추천 실제 결과 (자동 채점)</div>
-      <div class="space-y-1.5">
-        ${hist.slice(0, 10).map(h => {
-          const hCol = Number(h.ret_pct) >= 0 ? c.up : c.down;
-          return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
-            <span class="truncate">${h.date} · <b>${h.name}</b> <span class="opacity-60">(${h.concept || ''})</span></span>
-            <span class="font-black shrink-0" style="color:${hCol};">${fmtSigned(h.ret_pct, '%')}</span>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>`;
+  if (!isUs) {
+    if (!state.oracleStats && !state.oracleStatsLoading && state.workerUrl) {
+      fetchOracleStats(false);
+    }
+    const osd = state.oracleStats;
+    const tot = osd && osd.total ? osd.total : null;
+    const nTot = tot ? Number(tot.n || 0) : 0;
+    html += `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-xs font-black">📊 갈래별 누적 성적 (오라클 DB)</div>
+        <button id="btn-refresh-stats" type="button" class="text-[10px] font-bold opacity-60">↻ 갱신</button>
+      </div>`;
+    if (nTot > 0) {
+      const wrCol = tot.winRate >= 50 ? c.up : c.down;
+      html += `<div class="grid grid-cols-3 gap-2 text-center tabular">
+        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+          <div class="text-[10px] font-bold opacity-60">종가 승률 (${nTot}건)</div>
+          <div class="text-sm font-black mt-0.5" style="color:${wrCol}">${tot.winRate.toFixed(1)}%</div>
+          <div class="text-[9.5px] font-bold opacity-60">평균 ${fmtSigned(tot.avgRet, '%')}</div>
+        </div>
+        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+          <div class="text-[10px] font-bold opacity-60">장중 +2.5% 도달</div>
+          <div class="text-sm font-black mt-0.5" style="color:${c.up}">▲ ${tot.tp25Rate.toFixed(1)}%</div>
+          <div class="text-[9.5px] font-bold opacity-60">트레일링 기회</div>
+        </div>
+        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+          <div class="text-[10px] font-bold opacity-60">손절(-3.5%) 터치</div>
+          <div class="text-sm font-black mt-0.5" style="color:${c.down}">▼ ${tot.sl35Rate.toFixed(1)}%</div>
+          <div class="text-[9.5px] font-bold opacity-60">위험 빈도</div>
+        </div>
+      </div>`;
+      const byC = Array.isArray(osd.byConcept) ? osd.byConcept : [];
+      if (byC.length) {
+        html += `<div class="space-y-1.5">
+          <div class="text-[10.5px] font-extrabold opacity-70">컨셉별 성적</div>
+          ${byC.map(r => {
+            const rc = r.avgRet >= 0 ? c.up : c.down;
+            const ar = r.avgRet > 0 ? '▲' : (r.avgRet < 0 ? '▼' : '—');
+            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+              <span class="truncate"><b>${r.concept}</b> <span class="opacity-60">(${r.n}건 · 승률 ${r.winRate.toFixed(0)}% · +2.5% ${r.tp25Rate.toFixed(0)}%)</span></span>
+              <span class="font-black shrink-0" style="color:${rc}">${ar} ${fmtSigned(r.avgRet, '%')}</span>
+            </div>`;
+          }).join('')}
+        </div>`;
+      }
+      const byG = Array.isArray(osd.byGap) ? osd.byGap : [];
+      if (byG.length) {
+        html += `<div class="space-y-1.5">
+          <div class="text-[10.5px] font-extrabold opacity-70">아침 출발 갭별 성적</div>
+          ${byG.map(r => {
+            const rc = r.avgRet >= 0 ? c.up : c.down;
+            const ar = r.avgRet > 0 ? '▲' : (r.avgRet < 0 ? '▼' : '—');
+            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+              <span class="truncate"><b>${r.gapBucket}</b> <span class="opacity-60">(${r.n}건 · 승률 ${r.winRate.toFixed(0)}%)</span></span>
+              <span class="font-black shrink-0" style="color:${rc}">${ar} ${fmtSigned(r.avgRet, '%')}</span>
+            </div>`;
+          }).join('')}
+        </div>`;
+      }
+      const rec = Array.isArray(osd.recent) ? osd.recent : [];
+      if (rec.length) {
+        html += `<div class="space-y-1.5">
+          <div class="text-[10.5px] font-extrabold opacity-70">최근 자동 채점 기록</div>
+          ${rec.slice(0, 8).map(h => {
+            const hc = h.retPct >= 0 ? c.up : c.down;
+            const ar = h.retPct > 0 ? '▲' : (h.retPct < 0 ? '▼' : '—');
+            const mx = Number.isFinite(h.maxRetPct) ? ` · 최고 ${fmtSigned(h.maxRetPct, '%')}` : '';
+            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+              <span class="truncate">${h.date.slice(5)} · <b>${h.name}</b> <span class="opacity-60">(${h.concept || ''}${mx})</span></span>
+              <span class="font-black shrink-0" style="color:${hc}">${ar} ${fmtSigned(h.retPct, '%')}</span>
+            </div>`;
+          }).join('')}
+        </div>`;
+      }
+    } else {
+      html += `<div class="p-3 rounded-2xl text-[11px] font-semibold opacity-70 leading-relaxed" style="${tileStyle}">
+        아직 장 마감 채점이 완료된 기록이 없습니다.<br>평일 09:16·18:20 자동 기록 → 다음 거래일 15:35 자동 채점 후 컨셉·출발 갭·장중 최고가 기준으로 누적됩니다.
+      </div>`;
+    }
+    html += `</div>`;
   }
 
   box.innerHTML = html;
   bindSwitch();
+  const bSt = document.getElementById('btn-refresh-stats');
+  if (bSt) bSt.onclick = () => fetchOracleStats(true);
   box.querySelectorAll('[data-pick-open]').forEach(btn => {
     btn.addEventListener('click', () => {
       const code = btn.dataset.pickOpen;
