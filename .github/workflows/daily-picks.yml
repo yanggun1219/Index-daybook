@@ -23,6 +23,9 @@ jobs:
           python-version: '3.11'
 
       - name: Run KR All-Stock Scanner
+      env:
+          ORACLE_RELAY_URL: ${{ [invalid URL]_RELAY_URL }}
+          ORACLE_RELAY_SECRET: ${{ [invalid URL]_RELAY_SECRET }}
         run: python3 scanner/scan_kr_all.py
 
       - name: Commit and push picks.json
