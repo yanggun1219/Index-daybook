@@ -1,9 +1,9 @@
 {
   "scan_date": "2026-12-09",
-  "updated_kst": "2026-12-09 19:46 KST",
-  "universe_count": 2071,
-  "candidate_count": 59,
-  "qualified_count": 14,
+  "updated_kst": "2026-12-09 19:56 KST",
+  "universe_count": 2074,
+  "candidate_count": 56,
+  "qualified_count": 12,
   "picks": [
     {
       "code": "086280",
@@ -14,8 +14,8 @@
       "score": 87,
       "price": 221000,
       "pct": 3.27,
-      "tr_eok": 572,
-      "vol_ratio": 2.3,
+      "tr_eok": 574,
+      "vol_ratio": 2.31,
       "entry_price": 221000,
       "target_price": 232071,
       "target_pct": 5.0,
@@ -23,7 +23,7 @@
       "stop_pct": -3.6,
       "reasons": [
         "최근일(12/08) 외인(+10,516)·기관(+26,189) + 3일 누적 외인(+49,108)·기관(+11,855) 쌍끌이",
-        "거래대금 572억 유입 · 20일선 상회 흐름",
+        "거래대금 574억 유입 · 20일선 상회 흐름",
         "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성"
       ]
     },
@@ -34,19 +34,19 @@
       "sector": "기타",
       "concept": "조용한 매집",
       "score": 82,
-      "price": 91000,
-      "pct": 1.34,
-      "tr_eok": 2425,
-      "vol_ratio": 1.55,
-      "entry_price": 91000,
-      "target_price": 97256,
+      "price": 91200,
+      "pct": 1.56,
+      "tr_eok": 2449,
+      "vol_ratio": 1.57,
+      "entry_price": 91200,
+      "target_price": 97470,
       "target_pct": 6.9,
-      "stop_price": 86905,
+      "stop_price": 87096,
       "stop_pct": -4.5,
       "reasons": [
         "최근 거래량 평소 대비 3.8배 급증에도 주가 +2.4%로 매물 소화",
         "기관성 수급 플러스 유지",
-        "60일 고점 대비 -7.8% 위치로 부담 적은 자리"
+        "60일 고점 대비 -7.6% 위치로 부담 적은 자리"
       ]
     },
     {
@@ -58,8 +58,8 @@
       "score": 81,
       "price": 9520,
       "pct": 6.37,
-      "tr_eok": 785,
-      "vol_ratio": 18.82,
+      "tr_eok": 787,
+      "vol_ratio": 18.86,
       "entry_price": 9520,
       "target_price": 10174,
       "target_pct": 6.9,
@@ -78,18 +78,18 @@
       "sector": "기타",
       "concept": "외인·기관 쌍끌이",
       "score": 81,
-      "price": 78000,
-      "pct": 1.69,
-      "tr_eok": 422,
+      "price": 78100,
+      "pct": 1.83,
+      "tr_eok": 423,
       "vol_ratio": 1.35,
-      "entry_price": 78000,
-      "target_price": 83362,
+      "entry_price": 78100,
+      "target_price": 83469,
       "target_pct": 6.9,
       "stop_price": 75254,
-      "stop_pct": -3.5,
+      "stop_pct": -3.6,
       "reasons": [
         "최근일(12/08) 외인(+27,404)·기관(+117,474) + 3일 누적 외인(+40,299)·기관(+191,185) 쌍끌이",
-        "거래대금 422억 유입 · 20일선 상회 흐름",
+        "거래대금 423억 유입 · 20일선 상회 흐름",
         "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성"
       ]
     },
@@ -102,7 +102,7 @@
       "score": 78,
       "price": 221500,
       "pct": 0.91,
-      "tr_eok": 719,
+      "tr_eok": 721,
       "vol_ratio": 0.64,
       "entry_price": 221500,
       "target_price": 230009,
