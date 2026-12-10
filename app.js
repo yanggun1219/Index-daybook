@@ -1072,7 +1072,7 @@ function evaluateScalpCheck(nowMs) {
   if (pr.phase === 'intraday') {
     c2Title = '최근 분위기';
     if (hist.length >= 2) {
-      const diff = hist[hist.length - 1] - hist[0];
+      const diff = hist[hist.length - 1] - hist[Math.max(0, hist.length - 4)];
       c2Pass = (dir === 'up' && diff >= 0) || (dir === 'down' && diff <= 0);
       c2Val = diff > 3 ? '점점 강해짐' : diff < -3 ? '점점 약해짐' : '분위기 유지';
     } else {
