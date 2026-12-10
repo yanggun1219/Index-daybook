@@ -1220,6 +1220,7 @@ function evaluateScalpCheck(nowMs) {
     strategyTag,
     verdict,
     verdictSub,
+    dir,
     verdictTone,
     passCount,
     checks: [
@@ -1839,10 +1840,12 @@ function renderScalpCard() {
     })() : ''}
     <div class="grid grid-cols-3 gap-1.5">
       ${chk.checks.map(it => {
-        const dotCol = it.pass ? (chk.verdictTone === 'down' ? c.down : c.up) : c.muted;
+        const isDownDir = chk.dir === 'down';
+        const dotCol = it.pass ? (isDownDir ? c.down : c.up) : c.muted;
+        const mark = it.pass ? (isDownDir ? '▼ ' : '▲ ') : '○ ';
         return `<div class="p-2 rounded-2xl text-center" style="${tileStyle}">
           <div class="text-[10px] font-bold opacity-65 truncate">${it.title}</div>
-          <div class="text-[11px] font-black tabular mt-0.5 truncate" style="color:${dotCol}">${it.pass ? '● ' : '○ '}${it.val}</div>
+          <div class="text-[11px] font-black tabular mt-0.5 truncate" style="color:${dotCol}">${mark}${it.val}</div>
         </div>`;
       }).join('')}
     </div>
