@@ -167,7 +167,10 @@ const state = {
   holdingsLoading: false,
   holdingsError: '',
   holdingsSimOpen: {},
-  holdingsSimAmt: {}
+  holdingsSimAmt: {},
+  holdingsLiveProfiles: {},
+  holdingsLiveBusy: false,
+  holdingsLiveTs: 0
 };
 
 function getScoreHistory(scoreKey) {
@@ -3246,6 +3249,133 @@ function getTrancheInfoJs(buyAmt) {
   return { stage: '1차 보유', nextN: 2, nextAmt: Math.min(1500000, rem), pct: Math.min(100, Math.round(buyAmt / MAX_BUDGET * 100)) };
 }
 
+
+async function enrichHoldingsLiveProfiles(force = false) {
+  if (!state.holdingsData || !state.workerUrl || state.holdingsLiveBusy) return;
+  if (!force && state.holdingsLiveTs && (Date.now() - state.holdingsLiveTs) < 45000) return;
+
+  const hd = state.holdingsData;
+  const krAll = Array.isArray(hd.holdings) ? hd.holdings : [];
+  const longSet = new Set(Array.isArray(hd.meta && hd.meta.long_term) ? hd.meta.long_term.map(String) : []);
+  const targets = krAll.filter(h => !longSet.has(String(h.code)));
+  if (!targets.length) return;
+
+  state.holdingsLiveBusy = true;
+  renderHoldingsView();
+  try {
+    const baseU = state.workerUrl.replace(/\/+$/, '');
+    // 1) 최신 글로벌/선물 데이터(/live) 갱신
+    try {
+      const lr = await fetch(`${baseU}/live`);
+      if (lr.ok) {
+        const ld = await lr.json();
+        if (ld.futures) state.marketsData.FUTURES = ld.futures;
+        if (ld.indices) state.liveIndices = ld.indices;
+        if (ld.updatedKst) state.liveUpdatedKst = ld.updatedKst;
+      }
+    } catch (_) {}
+
+    const fut = state.marketsData.FUTURES || {};
+    const liveNas = state.liveIndices && state.liveIndices.NASDAQ ? state.liveIndices.NASDAQ.pct : NaN;
+
+    // 2) 단타 보유 종목별로 정밀분석과 100% 동일한 model.js 엔진 실행
+    await Promise.all(targets.map(async (h) => {
+      const code = String(h.code);
+      try {
+        const resp = await fetch(`${baseU}/stock?q=${encodeURIComponent(code)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !Array.isArray(data.rows) || data.rows.length < 6) return;
+
+        let analysis = typeof analyzeStockSeries === 'function' ? analyzeStockSeries(data) : null;
+        if (analysis && data.perp && typeof applyStockPerpOverlay === 'function') {
+          analysis.perp = data.perp;
+          analysis = applyStockPerpOverlay(analysis, true);
+        }
+        const autoInfo = detectSessionPhase(data.symbol, Date.now());
+        const last = data.rows[data.rows.length - 1];
+        const phaseRes = computePhaseForecast(analysis ? analysis.p : 0.5, {
+          phase: autoInfo.phase,
+          isUs: !data.isKr,
+          marketKey: data.isKr ? 'KOSPI' : 'NASDAQ',
+          isStock: true,
+          sector: data.sector || 'general',
+          progress: autoInfo.progress,
+          vol: analysis ? analysis.vol10 : 2.1,
+          curPrice: last ? last[1] : NaN,
+          todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+          krxNightPct: fut.KRX_NIGHT_pct,
+          ewyPct: fut.EWY_pct,
+          nqPct: fut.NQ_pct,
+          ixicPct: liveNas,
+          esPct: fut.ES_pct,
+          k200Pct: fut.K200_pct,
+          tnxPct: fut.TNX_pct,
+          btcPct: fut.BTC_pct,
+          jpyPct: fut.JPY_pct,
+          cnyPct: fut.CNY_pct,
+          siPct: fut.SI_pct,
+          hgPct: fut.HG_pct,
+          peerAvgPct: computeLatestPeerAvgPct(data.peers),
+          nxtPrePct: getNxtPrePct(data),
+          perpPct: data.perp ? data.perp.pct : NaN,
+          investor: data.investor || null,
+          futFrgnEok: (data.isKr && state.liveInvestors && state.liveInvestors.FUTURES && Number.isFinite(state.liveInvestors.FUTURES.frgn)) ? state.liveInvestors.FUTURES.frgn : NaN,
+          levEtf: data.leverageEtf || null
+        });
+
+        // 최근 10일 ATR% 계산
+        const recent = data.rows.slice(-11);
+        const trs = [];
+        for (let i = 1; i < recent.length; i++) {
+          const pc = Number(recent[i - 1][1] || 0);
+          const c = Number(recent[i][1] || 0);
+          const hi = Number(recent[i][4] || c);
+          const lo = Number(recent[i][5] || c);
+          if (pc > 0 && hi > 0 && lo > 0) {
+            const tr = Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc));
+            trs.push(tr / pc * 100);
+          }
+        }
+        const atr = trs.length ? Math.round((trs.reduce((a, b) => a + b, 0) / trs.length) * 10) / 10 : 3.1;
+        const sc = Number.isFinite(phaseRes && phaseRes.dirScore) ? phaseRes.dirScore : 0;
+        const gapPct = Number.isFinite(phaseRes && phaseRes.expectedShiftPct) ? phaseRes.expectedShiftPct : 0;
+        const peerAvg = computeLatestPeerAvgPct(data.peers);
+        const moodPct = Number.isFinite(peerAvg) ? peerAvg : (Number.isFinite(fut.NQ_pct) ? fut.NQ_pct : 0);
+
+        let grade = '중립', tpMult = 1.0, slMult = 1.0, allowAdd = true;
+        if (sc >= 40) { grade = '강세'; tpMult = 1.2; slMult = 1.1; allowAdd = true; }
+        else if (sc >= 0) { grade = '중립'; tpMult = 1.0; slMult = 1.0; allowAdd = true; }
+        else if (sc > -20) { grade = '약세'; tpMult = 0.75; slMult = 0.85; allowAdd = false; }
+        else { grade = '하락주의!'; tpMult = 0.55; slMult = 0.75; allowAdd = false; }
+
+        const tpPct = Math.round(Math.min(6.5, Math.max(1.2, atr * 0.75 * tpMult)) * 10) / 10;
+        const addPct = Math.round(Math.min(4.5, Math.max(1.8, atr * 0.75)) * 10) / 10;
+        const slPct = Math.round(Math.min(6.5, Math.max(2.8, atr * 1.15 * slMult)) * 10) / 10;
+        const slFullPct = Math.round(Math.min(4.5, Math.max(2.2, atr * 0.80 * slMult)) * 10) / 10;
+
+        state.holdingsLiveProfiles[code] = {
+          isLiveModel: true,
+          atr_pct: atr,
+          score: sc,
+          grade,
+          mood_pct: Math.round(moodPct * 100) / 100,
+          expected_gap_pct: gapPct,
+          allow_add: allowAdd,
+          tp_pct: tpPct,
+          add_pct: addPct,
+          sl_pct: slPct,
+          sl_full_pct: slFullPct
+        };
+      } catch (_) {}
+    }));
+    state.holdingsLiveTs = Date.now();
+  } finally {
+    state.holdingsLiveBusy = false;
+    renderHoldingsView();
+  }
+}
+
 async function fetchHoldingsData(silent = false) {
   if (!state.holdingsPin || !state.workerUrl) {
     renderHoldingsView();
@@ -3272,6 +3402,7 @@ async function fetchHoldingsData(silent = false) {
     } else {
       state.holdingsData = data;
       state.holdingsError = '';
+      enrichHoldingsLiveProfiles(!silent);
     }
   } catch (err) {
     if (!silent) state.holdingsError = '네트워크 오류: ' + String(err.message || err);
@@ -3443,7 +3574,7 @@ function renderHoldingsView() {
     const pCol = pnlPct > 0 ? (d ? '#FB7185' : '#DC2626') : (pnlPct < 0 ? (d ? '#60A5FA' : '#2563EB') : c.text);
 
     const tr = getTrancheInfoJs(buyAmt);
-    const prof = profiles[code] || {};
+    const prof = state.holdingsLiveProfiles[code] || profiles[code] || {};
     const sc = Number.isFinite(Number(prof.score)) ? Number(prof.score) : 0;
     const grade = prof.grade || (sc >= 40 ? '강세' : (sc >= 0 ? '중립' : '하락주의!'));
     const atr = Number(prof.atr_pct || 3.1);
@@ -3571,7 +3702,7 @@ function renderHoldingsView() {
         <!-- 오버나잇 판정 & 야간선물 요약 -->
         <div class="flex items-center justify-between text-[11px] font-bold px-2.5 py-1.5 rounded-xl" style="background:${subBg};">
           <span>${ovBadge}</span>
-          <span class="opacity-70 tabular">미국/선물 ${moodPct >= 0 ? '+' : ''}${moodPct.toFixed(1)}% · ATR ${atr.toFixed(1)}%</span>
+          <span class="opacity-70 tabular">${prof.isLiveModel ? `예상시가 ${gapPct >= 0 ? '+' : ''}${gapPct.toFixed(2)}%` : `미국/선물 ${moodPct >= 0 ? '+' : ''}${moodPct.toFixed(1)}%`} · ATR ${atr.toFixed(1)}%</span>
         </div>
 
         <!-- 액션 버튼 -->
@@ -3694,7 +3825,7 @@ function renderHoldingsView() {
           <div class="flex flex-wrap gap-x-2.5 gap-y-1">${weightLegends}</div>
         </div>` : ''}
 
-      <div class="text-[10.5px] font-semibold opacity-55 tabular">마지막 KB 동기화: ${escHoldHtml(updatedAt)}</div>
+      <div class="text-[10.5px] font-semibold opacity-55 tabular">마지막 KB 동기화: ${escHoldHtml(updatedAt)} · ${state.holdingsLiveBusy ? "실시간 모델 계산 중..." : (Object.keys(state.holdingsLiveProfiles).length ? "● 정밀분석 동일 모델 적용" : "캐시 점수")}</div>
     </div>
 
     <!-- 섹션 1: 단타 관리 -->
