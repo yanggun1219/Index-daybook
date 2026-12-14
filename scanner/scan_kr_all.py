@@ -22,7 +22,7 @@ HEADERS = {
     "Referer": "https://m.stock.naver.com/",
 }
 SKIP_NAME_RE = re.compile(
-    r"(KODEX|TIGER|ACE|RISE|SOL|KBSTAR|PLUS|HANARO|ARIRANG|KOSEF|TIMEFOLIO|KIWOOM|WON|ETN|스팩|SPAC|리츠|인버스|레버리지|선물|채권|우$|우B$|우C$)",
+    r"(스팩|SPAC|리츠|CD금리|KOFR|머니마켓|단기통안채|초단기채|단기채|파킹|우$|우B$|우C$)",
     re.IGNORECASE,
 )
 
@@ -136,6 +136,43 @@ def fetch_all_kr_stocks():
             if len(stocks) < 100:
                 break
             page += 1
+    # ETF & ETN 전체 수집 (지수·원자재·통화·레버리지·인버스 포함, 파킹형만 제외)
+    seen = {x["code"] for x in all_items}
+    for kind, api_url, list_key in (
+        ("ETF", "https://finance.naver.com/api/sise/etfItemList.nhn", "etfItemList"),
+        ("ETN", "https://finance.naver.com/api/sise/etnItemList.nhn", "etnItemList"),
+    ):
+        try:
+            d = fetch_json(api_url, timeout=8.0)
+            rows = (d.get("result") or {}).get(list_key) or []
+            for st in rows:
+                code = str(st.get("itemcode") or "").strip()
+                name = str(st.get("itemname") or "").strip()
+                if not re.fullmatch(r"\d{6}", code) or not name or code in seen:
+                    continue
+                if SKIP_NAME_RE.search(name):
+                    continue
+                close_p = parse_num(st.get("nowVal"))
+                pct = parse_num(st.get("changeRate"))
+                vol = parse_num(st.get("quant"))
+                tr_val_mil = parse_num(st.get("amonut"))  # 네이버 ETF/ETN 백만원 단위
+                if close_p < 1000:
+                    continue
+                tr_eok = tr_val_mil / 100.0 if tr_val_mil > 0 else (close_p * vol) / 1e8
+                if tr_eok < 5.0:  # 최소 거래대금 5억 이상 유동성 확보
+                    continue
+                seen.add(code)
+                all_items.append({
+                    "code": code,
+                    "name": name,
+                    "market": kind,
+                    "price": close_p,
+                    "pct": pct,
+                    "volume": vol,
+                    "tr_eok": tr_eok,
+                })
+        except Exception:
+            pass
     return all_items
 
 
