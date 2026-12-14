@@ -1131,7 +1131,22 @@ function detectExpiryInfo(isUs, nowMs) {
 }
 
 function computePhaseForecast(baseP, opts) {
-  const o = opts || {};
+  const oRaw = opts || {};
+  const isInverse = Boolean(oRaw.isInverse);
+  const isLeverage = Boolean(oRaw.isLeverage);
+  // 인버스(곱버스·엔화인버스 등)는 기초자산/야간선물 선행지표 부호를 자동 반전(-1x)
+  const flip = (v) => (Number.isFinite(v) ? -v : v);
+  const o = isInverse ? {
+    ...oRaw,
+    krxNightPct: flip(oRaw.krxNightPct),
+    ewyPct: flip(oRaw.ewyPct),
+    nqPct: flip(oRaw.nqPct),
+    ixicPct: flip(oRaw.ixicPct),
+    esPct: flip(oRaw.esPct),
+    k200Pct: flip(oRaw.k200Pct),
+    peerAvgPct: flip(oRaw.peerAvgPct),
+    perpPct: flip(oRaw.perpPct)
+  } : oRaw;
   const phase = o.phase || 'preopen';
   const isUs = Boolean(o.isUs);
   const marketKey = o.marketKey || (isUs ? 'NASDAQ' : 'KOSPI');
@@ -1342,6 +1357,13 @@ function computePhaseForecast(baseP, opts) {
   if (p >= thr) dir = 'up';
   else if (p <= 1 - thr) dir = 'down';
 
+  if (isInverse) {
+    factors.push({ label: '🔄 인버스 방향 반전 적용', val: -1, unit: 'x' });
+  }
+  if (isLeverage && Number.isFinite(expectedShiftPct)) {
+    expectedShiftPct = Math.max(-14, Math.min(14, expectedShiftPct * 1.75));
+    factors.push({ label: '⚡ 2X 레버리지 변동폭 반영', val: 1.75, unit: 'x' });
+  }
   const dirScore = Math.max(-100, Math.min(100, Math.round((p - 0.5) * 200)));
   const headlinePrefix = phase === 'preopen' ? '시초가는' : '시초가 대비';
   const subLabel = phase === 'preopen' ? '다음 거래일 시초가 방향' : '오늘 종가(시가 대비) 방향';
