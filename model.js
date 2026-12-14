@@ -1104,6 +1104,32 @@ function detectSessionPhase(marketKey, nowMs) {
   }
 }
 
+
+function detectExpiryInfo(isUs, nowMs) {
+  const ms = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const dt = isUs ? new Date(ms - 5 * 3600 * 1000) : new Date(ms + 9 * 3600 * 1000);
+  const y = dt.getUTCFullYear();
+  const mon = dt.getUTCMonth() + 1; // 1..12
+  const day = dt.getUTCDate();
+  const isQuarter = mon === 3 || mon === 6 || mon === 9 || mon === 12;
+
+  // 한국: 매월 둘째 주 목요일 (weekday 4), 미국: 매월 셋째 주 금요일 (weekday 5)
+  const targetDow = isUs ? 5 : 4;
+  const nth = isUs ? 3 : 2;
+  const firstDow = new Date(Date.UTC(y, mon - 1, 1)).getUTCDay();
+  const expDay = 1 + ((targetDow - firstDow + 7) % 7) + (nth - 1) * 7;
+
+  if (day === expDay) {
+    return isQuarter
+      ? { level: 2, dampen: 0.15, label: isUs ? '⚠ 미 네마녀의 날(동시만기)' : '⚠ 선물·옵션 동시만기일' }
+      : { level: 1, dampen: 0.08, label: isUs ? '⚠ 미 옵션 만기일' : '⚠ 옵션 만기일' };
+  }
+  if (day === expDay - 1) {
+    return { level: 0, dampen: 0.03, label: isQuarter ? '동시만기 D-1 (롤오버)' : '옵션만기 D-1' };
+  }
+  return null;
+}
+
 function computePhaseForecast(baseP, opts) {
   const o = opts || {};
   const phase = o.phase || 'preopen';
@@ -1302,6 +1328,15 @@ function computePhaseForecast(baseP, opts) {
   }
 
   p = Math.max(0.04, Math.min(0.96, p));
+  // 선물·옵션 만기일(네 마녀의 날 / 월물 옵션만기) 변동성·왜곡 완충 반영
+  const expInfo = detectExpiryInfo(Boolean(o.isUs), o.nowMs);
+  if (expInfo) {
+    if (expInfo.dampen > 0) {
+      p = 0.5 + (p - 0.5) * (1 - expInfo.dampen);
+    }
+    factors.push({ label: expInfo.label, val: expInfo.level === 2 ? -15 : (expInfo.level === 1 ? -8 : -3), unit: '%완충' });
+  }
+
   const thr = marketKey === 'NASDAQ' ? 0.58 : 0.60;
   let dir = 'flat';
   if (p >= thr) dir = 'up';
