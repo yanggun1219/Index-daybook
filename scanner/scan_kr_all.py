@@ -484,9 +484,9 @@ def score_candidate(det):
         ]
         concepts.append(("숏커버링 초입", sc, reasons))
 
-    # ETF·ETN 전용: 거래대금 급증 + 5일선 돌파 양봉 모멘텀
-    if is_etf and cur >= opens[-1] and cur >= ma5 and 1.0 <= day_pct <= 10.0 and vol_ratio >= 1.5:
-        sc = 55.0 + min(18.0, (vol_ratio - 1.0) * 6.0) + min(12.0, day_pct * 1.4)
+    # ETF·ETN 전용 1: 추세/거래대금 모멘텀 (대형 ETF 특성상 거래량 1.15배↑ & +0.6%↑ 양봉)
+    if is_etf and cur >= opens[-1] and cur >= ma5 and 0.6 <= day_pct <= 12.0 and vol_ratio >= 1.15:
+        sc = 55.0 + min(18.0, max(0.0, vol_ratio - 0.9) * 8.0) + min(14.0, day_pct * 1.6)
         if cur > ma20:
             sc += 7.0
         tag_nm = "인버스 헤지 모멘텀" if is_inverse else ("레버리지 추세 모멘텀" if is_leverage else "ETF 추세 모멘텀")
@@ -496,6 +496,16 @@ def score_candidate(det):
             "ETF·ETN 특성상 LP(기관) 수급 대신 기초흐름·거래대금·추세 기준으로 선별",
         ]
         concepts.append((tag_nm, sc, reasons))
+
+    # ETF·ETN 전용 2: 하락장 인버스·원자재·환율 헤지 반전 (역배열이어도 5일선 돌파 + 0.8%↑ 양봉 포착)
+    if is_etf and is_inverse and cur >= opens[-1] and cur >= ma5 and 0.8 <= day_pct <= 10.0 and det["tr_eok"] >= 10.0:
+        sc = 56.0 + min(16.0, day_pct * 2.2) + min(10.0, max(0.0, vol_ratio - 0.8) * 6.0)
+        reasons = [
+            f"하락장 방어용 인버스 강세 ({day_pct:+.1f}% · 거래대금 {det['tr_eok']:,.0f}억)",
+            f"5일 이동평균선({ma5:,.0f}원) 돌파 양봉 출현",
+            "단기 약세장 헤지 또는 갭하락 대응 후보",
+        ]
+        concepts.append(("인버스 헤지 반전", sc, reasons))
 
     if not concepts:
         return None
@@ -670,8 +680,17 @@ def main():
             m[s["code"]] = s
         cand_reg = list(m.values())[:55]
 
-    liquid_etf = [s for s in etf_all if s["tr_eok"] >= 10.0 and -6.0 <= s["pct"] <= 16.0]
-    cand_etf = sorted(liquid_etf if liquid_etf else etf_all, key=lambda x: x["tr_eok"], reverse=True)[:25]
+    liquid_etf = [s for s in etf_all if s["tr_eok"] >= 5.0 and -6.0 <= s["pct"] <= 16.0]
+    etf_by_tr = sorted(liquid_etf if liquid_etf else etf_all, key=lambda x: x["tr_eok"], reverse=True)[:20]
+    etf_by_up = sorted(
+        [s for s in liquid_etf if s["pct"] >= 0.5],
+        key=lambda x: x["pct"] * math.log10(max(10.0, x["tr_eok"] * 10.0)),
+        reverse=True,
+    )[:20]
+    em = {}
+    for s in etf_by_tr + etf_by_up:
+        em[s["code"]] = s
+    cand_etf = list(em.values())[:40]
     candidates = cand_reg + cand_etf
     print(f"[2/3] Deep scanning {len(candidates)} candidates...")
 
