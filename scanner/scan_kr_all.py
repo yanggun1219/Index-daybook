@@ -368,6 +368,16 @@ def score_candidate(det):
     if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 28.0:
         return None
 
+    is_etf = det.get("market") in ("ETF", "ETN")
+    nm = str(det.get("name") or "")
+    is_inverse = bool(re.search(r"인버스|곱버스|숏|inverse|short", nm, re.I))
+    is_leverage = bool(re.search(r"레버리지|2X|2배|울트라", nm, re.I))
+
+    # ETF·ETN은 기관(LP) 수급 착시를 원천 차단
+    if is_etf:
+        both_buy = False
+        any_inst_buy = False
+
     concepts = []
 
     # 1) 조용한 매집형 (거래량 급증 + 주가 안정 + 수급 동반)
@@ -435,7 +445,8 @@ def score_candidate(det):
     short_ratio = det.get("short_ratio", 0.0)
     ret20 = ((cur / closes[-21]) - 1.0) * 100.0 if len(closes) >= 21 and closes[-21] > 0 else 0.0
     if (
-        dd60 <= -10.0
+        not is_etf
+        and dd60 <= -10.0
         and day_pct >= 2.0
         and cur >= opens[-1]
         and cur >= ma5
@@ -459,6 +470,19 @@ def score_candidate(det):
         ]
         concepts.append(("숏커버링 초입", sc, reasons))
 
+    # ETF·ETN 전용: 거래대금 급증 + 5일선 돌파 양봉 모멘텀
+    if is_etf and cur >= opens[-1] and cur >= ma5 and 1.0 <= day_pct <= 10.0 and vol_ratio >= 1.5:
+        sc = 55.0 + min(18.0, (vol_ratio - 1.0) * 6.0) + min(12.0, day_pct * 1.4)
+        if cur > ma20:
+            sc += 7.0
+        tag_nm = "인버스 헤지 모멘텀" if is_inverse else ("레버리지 추세 모멘텀" if is_leverage else "ETF 추세 모멘텀")
+        reasons = [
+            f"거래대금 {det['tr_eok']:,.0f}억 · 거래량 평소 대비 {vol_ratio:.1f}배 유입",
+            f"당일 {day_pct:+.1f}% 양봉으로 5일선({ma5:,.0f}원) 상회",
+            "ETF·ETN 특성상 LP(기관) 수급 대신 기초흐름·거래대금·추세 기준으로 선별",
+        ]
+        concepts.append((tag_nm, sc, reasons))
+
     if not concepts:
         return None
 
@@ -478,6 +502,9 @@ def score_candidate(det):
         "code": det["code"],
         "name": det["name"],
         "market": det["market"],
+        "is_etf": is_etf,
+        "is_inverse": is_inverse,
+        "is_leverage": is_leverage,
         "sector": det["sector"],
         "concept": best_concept,
         "score": score,
@@ -609,24 +636,29 @@ def main():
         print("[WARN] 전종목 조회 0건 — 기존 picks.json을 유지합니다.")
         return
 
-    # 1차 후보군 압축 (~75종목): 정규장/장마감엔 거래대금 30억 이상, 장전 거래량 리셋(08:00~09:00) 시 시총 상위 75종목 자동 폴백
-    liquid = [s for s in all_stocks if s["tr_eok"] >= 30.0 and -6.0 <= s["pct"] <= 16.0]
-    if len(liquid) < 20:
-        print("[INFO] 개장 전 거래량 리셋 감지 — 시총 상위 75종목 기준으로 일봉 스캔합니다.")
-        by_tr = all_stocks[:75]
-        by_mom = []
+    # 1차 후보군 압축: 일반 종목(최대 55) + ETF/ETN(최대 25) 균형 확보
+    reg_all = [s for s in all_stocks if s.get("market") not in ("ETF", "ETN")]
+    etf_all = [s for s in all_stocks if s.get("market") in ("ETF", "ETN")]
+
+    liquid_reg = [s for s in reg_all if s["tr_eok"] >= 30.0 and -6.0 <= s["pct"] <= 16.0]
+    if len(liquid_reg) < 15:
+        print("[INFO] 개장 전 거래량 리셋 감지 — 시총 상위 기준으로 일봉 스캔합니다.")
+        cand_reg = reg_all[:55]
     else:
-        by_tr = sorted(liquid, key=lambda x: x["tr_eok"], reverse=True)[:45]
+        by_tr = sorted(liquid_reg, key=lambda x: x["tr_eok"], reverse=True)[:35]
         by_mom = sorted(
-            [s for s in liquid if s["tr_eok"] >= 50.0 and 0.0 <= s["pct"] <= 10.0],
+            [s for s in liquid_reg if s["tr_eok"] >= 50.0 and 0.0 <= s["pct"] <= 10.0],
             key=lambda x: x["tr_eok"] * (1.0 + max(0.0, 4.0 - abs(x["pct"] - 2.0))),
             reverse=True,
-        )[:35]
+        )[:25]
+        m = {}
+        for s in by_tr + by_mom:
+            m[s["code"]] = s
+        cand_reg = list(m.values())[:55]
 
-    cand_map = {}
-    for s in by_tr + by_mom:
-        cand_map[s["code"]] = s
-    candidates = list(cand_map.values())[:75]
+    liquid_etf = [s for s in etf_all if s["tr_eok"] >= 10.0 and -6.0 <= s["pct"] <= 16.0]
+    cand_etf = sorted(liquid_etf if liquid_etf else etf_all, key=lambda x: x["tr_eok"], reverse=True)[:25]
+    candidates = cand_reg + cand_etf
     print(f"[2/3] Deep scanning {len(candidates)} candidates...")
 
     short_map = fetch_krx_short_balance_map()
@@ -648,8 +680,11 @@ def main():
         if sc:
             scored.append(sc)
 
-    top5 = pick_diverse_top5(scored)
-    if not top5:
+    stock_scored = [x for x in scored if not x.get("is_etf")]
+    etf_scored = [x for x in scored if x.get("is_etf")]
+    top5 = pick_diverse_top5(stock_scored)
+    etf_top5 = pick_diverse_top5(etf_scored)
+    if not top5 and not etf_top5:
         print("[WARN] 조건 통과 종목 0건 — 기존 picks.json을 덮어쓰지 않고 유지합니다.")
         return
     history = evaluate_previous_picks(prev_data, all_map)
@@ -662,6 +697,7 @@ def main():
         "candidate_count": len(details),
         "qualified_count": len(scored),
         "picks": top5,
+        "etf_picks": etf_top5,
         "history": history,
     }
 
