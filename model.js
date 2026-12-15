@@ -1383,3 +1383,164 @@ function computePhaseForecast(baseP, opts) {
     factors
   };
 }
+
+// =========================================================
+// 선물 연동 데이 밴드 (코스피200 선물/지수 베타 + 자체 피봇 교차)
+// =========================================================
+function computeFuturesDayBand(stockRows, kospiRows, opts) {
+  const o = opts || {};
+  if (!Array.isArray(stockRows) || stockRows.length < 12) return null;
+  const isIntraday = Boolean(o.isIntraday);
+  const isInverse = Boolean(o.isInverse);
+  const roundFn = typeof o.roundFn === 'function' ? o.roundFn : (v => Math.round(v));
+
+  const sDone = isIntraday && stockRows.length > 12 ? stockRows.slice(0, -1) : stockRows.slice();
+  const kRows = Array.isArray(kospiRows) ? kospiRows : [];
+  const kDone = isIntraday && kRows.length > 12 ? kRows.slice(0, -1) : kRows.slice();
+
+  // 1) 최근 45거래일 수익률 기준 코스피(선물 대용) 상관계수(r) & 베타(β) 계산
+  const kMap = new Map();
+  kDone.forEach(r => {
+    if (r && r[0] && Number.isFinite(Number(r[2]))) kMap.set(String(r[0]), Number(r[2]));
+  });
+  const xs = [];
+  const ys = [];
+  sDone.slice(-50).forEach(r => {
+    const dt = String(r[0] || '');
+    const sy = Number(r[2]);
+    if (kMap.has(dt) && Number.isFinite(sy)) {
+      xs.push(kMap.get(dt));
+      ys.push(sy);
+    }
+  });
+
+  let corr = 0;
+  let beta = 1.0;
+  if (xs.length >= 12) {
+    const n = xs.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    let cov = 0, vx = 0, vy = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i] - mx;
+      const dy = ys[i] - my;
+      cov += dx * dy;
+      vx += dx * dx;
+      vy += dy * dy;
+    }
+    if (vx > 1e-8 && vy > 1e-8) {
+      corr = cov / Math.sqrt(vx * vy);
+      beta = cov / vx;
+    }
+  }
+  const absCorr = Math.min(0.99, Math.abs(corr));
+  const effBeta = Math.max(0.55, Math.min(2.20, Math.abs(beta) || 1.0));
+  const linkGrade = absCorr >= 0.60 ? '강함' : (absCorr >= 0.40 ? '보통' : '낮음');
+
+  // 2) 기준 시가 결정 (장중 실제 시가 vs 장전 예상 시초가)
+  const lastDone = sDone[sDone.length - 1];
+  const prevClose = Number(lastDone[1]);
+  if (!Number.isFinite(prevClose) || prevClose <= 0) return null;
+
+  const liveOpen = Number(o.liveOpen);
+  const livePrice = Number(o.livePrice);
+  const expGap = Number.isFinite(Number(o.expectedGapPct)) ? Math.max(-4.0, Math.min(4.0, Number(o.expectedGapPct))) : 0;
+  const hasLiveOpen = isIntraday && Number.isFinite(liveOpen) && liveOpen > 0;
+  const refOpen = hasLiveOpen ? liveOpen : roundFn(prevClose * (1 + expGap / 100), 'nearest');
+  const refLabel = hasLiveOpen ? '오늘 시가 기준' : '예상 시초가 기준';
+
+  // 3) 지수(선물) 15일 평균 장중 변동폭 + 전일 피봇 S1/R1
+  const calcExcursion = (arr) => {
+    const seg = arr.slice(-15);
+    const downs = [];
+    const ups = [];
+    seg.forEach(r => {
+      const op = Number(r[3]), hi = Number(r[4]), lo = Number(r[5]);
+      if (op > 0 && hi > 0 && lo > 0 && hi >= lo) {
+        downs.push(Math.max(0, ((op - lo) / op) * 100));
+        ups.push(Math.max(0, ((hi - op) / op) * 100));
+      }
+    });
+    const avg = (a, fb) => a.length ? (a.reduce((x, y) => x + y, 0) / a.length) : fb;
+    return { down: avg(downs, 0.9), up: avg(ups, 1.1) };
+  };
+
+  const kExc = calcExcursion(kDone);
+  const sExc = calcExcursion(sDone);
+
+  let kS1Pct = kExc.down;
+  let kR1Pct = kExc.up;
+  if (kDone.length >= 2) {
+    const kr = kDone[kDone.length - 1];
+    const kc = Number(kr[1]), kh = Number(kr[4]), kl = Number(kr[5]);
+    if (kc > 0 && kh > 0 && kl > 0) {
+      const kp = (kh + kl + kc) / 3;
+      kS1Pct = Math.max(0.35, Math.abs(((2 * kp - kh) / kc - 1) * 100));
+      kR1Pct = Math.max(0.45, Math.abs(((2 * kp - kl) / kc - 1) * 100));
+    }
+  }
+
+  const futDownPct = Math.max(0.55, Math.min(3.2, (kExc.down * 0.6 + kS1Pct * 0.4) * effBeta));
+  const futUpPct = Math.max(0.90, Math.min(4.2, (kExc.up * 0.6 + kR1Pct * 0.4) * effBeta));
+
+  // 상관계수에 비례해 선물 환산 비중 조절
+  const wFut = absCorr >= 0.60 ? 0.65 : (absCorr >= 0.40 ? 0.45 : 0.20);
+  const dipPct = Math.max(0.45, Math.min(2.8, wFut * futDownPct + (1 - wFut) * sExc.down * 0.78));
+  const rallyPct = Math.max(0.95, Math.min(3.8, wFut * futUpPct + (1 - wFut) * sExc.up * 0.85));
+
+  // 4) KRX 호가 단위 맞춤 매수 존 / 매도 존 / 손절선 산출
+  let buyHigh = roundFn(refOpen * (1 - (dipPct * 0.50) / 100), 'nearest');
+  let buyLow = roundFn(refOpen * (1 - (dipPct * 0.92) / 100), 'down');
+  if (buyHigh <= buyLow) buyHigh = roundFn(buyLow * 1.003, 'up');
+
+  let sellLow = roundFn(refOpen * (1 + (rallyPct * 0.65) / 100), 'nearest');
+  let sellHigh = roundFn(refOpen * (1 + (rallyPct * 1.02) / 100), 'up');
+  if (sellHigh <= sellLow) sellHigh = roundFn(sellLow * 1.004, 'up');
+
+  const stopDropPct = Math.max(1.0, Math.min(2.5, dipPct * 0.85));
+  const stopPrice = roundFn(buyLow * (1 - stopDropPct / 100), 'down');
+
+  const buyMid = (buyLow + buyHigh) / 2;
+  const expGainLow = buyMid > 0 ? Number((((sellLow / buyMid) - 1) * 100).toFixed(2)) : 0;
+  const expGainHigh = buyMid > 0 ? Number((((sellHigh / buyMid) - 1) * 100).toFixed(2)) : 0;
+
+  // 5) 현재가 위치 상태 판정 (색약 친화 기호 + 텍스트)
+  const curP = Number.isFinite(livePrice) && livePrice > 0 ? livePrice : prevClose;
+  let statusText = '● 밴드 대기 구간';
+  let statusTone = 'flat';
+  if (curP <= stopPrice) {
+    statusText = '▼ [손절선 이탈 주의] 마디 붕괴';
+    statusTone = 'down';
+  } else if (curP >= buyLow && curP <= buyHigh) {
+    statusText = '★ [매수 존 도달] 분할 진입 구간';
+    statusTone = 'up';
+  } else if (curP < buyLow) {
+    statusText = '▼ [매수 존 하단 이탈] 지지 확인 후 대응';
+    statusTone = 'down';
+  } else if (curP >= sellLow && curP <= sellHigh) {
+    statusText = '★ [매도 존 도달] 분할 익절 구간';
+    statusTone = 'up';
+  } else if (curP > sellHigh) {
+    statusText = '▲ [매도 존 돌파] 추세 트레일링 구간';
+    statusTone = 'up';
+  }
+
+  return {
+    corr: Number(absCorr.toFixed(2)),
+    beta: Number((isInverse ? -effBeta : effBeta).toFixed(2)),
+    linkGrade,
+    sampleDays: xs.length,
+    refOpen,
+    refLabel,
+    curPrice: curP,
+    buyLow,
+    buyHigh,
+    sellLow,
+    sellHigh,
+    stopPrice,
+    expGainLow,
+    expGainHigh,
+    statusText,
+    statusTone
+  };
+}

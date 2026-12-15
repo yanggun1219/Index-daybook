@@ -1875,7 +1875,105 @@ function renderScanBox() {
   });
 }
 
+
+function renderFuturesBandCard() {
+  const box = document.getElementById('futures-band-card');
+  if (!box) return;
+  const sp = state.stockProfile;
+  if (state.tab !== 'STOCK' || !sp || !sp.isKr || !Array.isArray(sp.rows) || sp.rows.length < 12) {
+    box.classList.add('hidden');
+    return;
+  }
+  if (typeof computeFuturesDayBand !== 'function') {
+    box.classList.add('hidden');
+    return;
+  }
+  const c = getColors();
+  const d = state.dark;
+  const pr = state.lastPrediction;
+  const isIntra = Boolean(pr && pr.phase === 'intraday');
+  const lastRow = sp.rows[sp.rows.length - 1];
+  const liveOpen = isIntra && lastRow && Number.isFinite(Number(lastRow[3])) ? Number(lastRow[3]) : NaN;
+  const snap = getCurrentAssetSnapshot();
+  const kospiRows = (state.marketsData && Array.isArray(state.marketsData.KOSPI)) ? state.marketsData.KOSPI : [];
+
+  const band = computeFuturesDayBand(sp.rows, kospiRows, {
+    isIntraday: isIntra,
+    livePrice: snap.price,
+    liveOpen,
+    expectedGapPct: (pr && Number.isFinite(pr.expectedShiftPct)) ? pr.expectedShiftPct : 0,
+    isInverse: Boolean(sp.isInverse),
+    isLeverage: Boolean(sp.isLeverage),
+    roundFn: roundKrxJs
+  });
+  if (!band) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  box.classList.remove('hidden');
+  box.style.backgroundColor = c.card;
+  box.style.border = `1px solid ${c.border}`;
+  const tileStyle = `background-color:${c.tile}; border:1px solid ${c.border};`;
+  const accentCol = d ? '#A5B4FC' : '#4338CA';
+  const accentBg = d ? 'rgba(99,102,241,0.18)' : '#EEF2FF';
+  const gradeCol = band.linkGrade === '강함' ? c.up : (band.linkGrade === '보통' ? accentCol : c.muted);
+  const stCol = band.statusTone === 'up' ? c.up : (band.statusTone === 'down' ? c.down : c.muted);
+
+  // 수평 위치 바 (손절선 ~ 매도존 상단)
+  const minP = band.stopPrice;
+  const maxP = band.sellHigh;
+  const span = Math.max(1, maxP - minP);
+  const pctOf = (v) => Math.max(0, Math.min(100, ((v - minP) / span) * 100));
+  const bL = pctOf(band.buyLow), bH = pctOf(band.buyHigh);
+  const sL = pctOf(band.sellLow), sH = pctOf(band.sellHigh);
+  const curPos = pctOf(band.curPrice);
+
+  box.innerHTML = `
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-xs font-black tracking-tight truncate">🎯 선물 연동 매수·매도 밴드</span>
+      </div>
+      <span class="text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 tabular" style="background-color:${gradeCol}1A; color:${gradeCol};">선물연동 ${band.linkGrade} · β ${band.beta} · r ${band.corr}</span>
+    </div>
+    <div class="mb-2.5 px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[11px] font-black" style="background-color:${stCol}14; color:${stCol};">
+      <span class="truncate">${band.statusText}</span>
+      <span class="text-[10px] font-bold opacity-80 shrink-0 tabular">${band.refLabel} ${fmtNum(band.refOpen, 0)}원</span>
+    </div>
+    <div class="grid grid-cols-3 gap-1.5 text-center tabular mb-2.5">
+      <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-65">★ 매수 존</div>
+        <div class="text-[11px] font-black mt-0.5 leading-tight" style="color:${c.up};">${fmtNum(band.buyLow, 0)}<br>~ ${fmtNum(band.buyHigh, 0)}원</div>
+      </div>
+      <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-65">★ 매도 존 (+${band.expGainLow}~${band.expGainHigh}%)</div>
+        <div class="text-[11px] font-black mt-0.5 leading-tight" style="color:${accentCol};">${fmtNum(band.sellLow, 0)}<br>~ ${fmtNum(band.sellHigh, 0)}원</div>
+      </div>
+      <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-65">▼ 마디 이탈 손절</div>
+        <div class="text-[11px] font-black mt-1" style="color:${c.down};">${fmtNum(band.stopPrice, 0)}원</div>
+      </div>
+    </div>
+    <div class="px-1">
+      <div class="relative h-2.5 rounded-full overflow-hidden" style="background-color:${d ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'};">
+        <div class="absolute top-0 bottom-0 rounded-full" style="left:${bL}%; width:${Math.max(3, bH - bL)}%; background-color:${c.up}55;"></div>
+        <div class="absolute top-0 bottom-0 rounded-full" style="left:${sL}%; width:${Math.max(3, sH - sL)}%; background-color:${accentCol}66;"></div>
+        <div class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2" style="left:calc(${curPos}% - 6px); background-color:${d ? '#F8FAFC' : '#111827'}; border-color:${stCol};"></div>
+      </div>
+      <div class="flex items-center justify-between text-[9.5px] font-bold opacity-60 mt-1 tabular">
+        <span>▼ 손절 ${fmtNum(band.stopPrice, 0)}</span>
+        <span>현재 ${fmtNum(band.curPrice, 0)}원</span>
+        <span>▲ 상단 ${fmtNum(band.sellHigh, 0)}</span>
+      </div>
+    </div>
+    <div class="mt-2 text-[10px] font-semibold opacity-60 leading-snug">
+      ${band.linkGrade === '낮음' ? '※ 코스피 선물과 상관계수가 낮아 종목 자체 피봇·변동성 비중을 높여 산출했습니다.' : '※ 코스피200 선물 마디가 × 종목 베타(β)와 자체 피봇을 교차해 KRX 호가로 맞췄습니다.'}
+    </div>
+  `;
+}
+
 function renderScalpCard() {
+  renderFuturesBandCard();
   const box = document.getElementById('scalp-card');
   if (!box) return;
   if (state.tab === 'PICKS' || state.tab === 'HOLDINGS') {
