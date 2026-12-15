@@ -1,9 +1,9 @@
 {
   "scan_date": "2026-12-15",
-  "updated_kst": "2026-12-15 20:51 KST",
+  "updated_kst": "2026-12-15 21:59 KST",
   "universe_count": 2955,
-  "candidate_count": 50,
-  "qualified_count": 4,
+  "candidate_count": 51,
+  "qualified_count": 6,
   "picks": [
     {
       "code": "161390",
@@ -106,7 +106,58 @@
       ]
     }
   ],
-  "etf_picks": [],
+  "etf_picks": [
+    {
+      "code": "114800",
+      "name": "KODEX 인버스",
+      "market": "ETF",
+      "is_etf": true,
+      "is_inverse": true,
+      "is_leverage": false,
+      "sector": "기타",
+      "concept": "인버스 헤지 반전",
+      "score": 62,
+      "price": 1327,
+      "pct": 2.63,
+      "tr_eok": 11612,
+      "vol_ratio": 0.83,
+      "entry_price": 1327,
+      "target_price": 1391,
+      "target_pct": 4.8,
+      "stop_price": 1281,
+      "stop_pct": -3.5,
+      "reasons": [
+        "하락장 방어용 인버스 강세 (+2.6% · 거래대금 11,612억)",
+        "5일 이동평균선(1,283원) 돌파 양봉 출현",
+        "단기 약세장 헤지 또는 갭하락 대응 후보"
+      ]
+    },
+    {
+      "code": "123310",
+      "name": "TIGER 인버스",
+      "market": "ETF",
+      "is_etf": true,
+      "is_inverse": true,
+      "is_leverage": false,
+      "sector": "기타",
+      "concept": "인버스 헤지 반전",
+      "score": 62,
+      "price": 1475,
+      "pct": 2.64,
+      "tr_eok": 145,
+      "vol_ratio": 0.9,
+      "entry_price": 1475,
+      "target_price": 1545,
+      "target_pct": 4.7,
+      "stop_price": 1425,
+      "stop_pct": -3.4,
+      "reasons": [
+        "하락장 방어용 인버스 강세 (+2.6% · 거래대금 145억)",
+        "5일 이동평균선(1,427원) 돌파 양봉 출현",
+        "단기 약세장 헤지 또는 갭하락 대응 후보"
+      ]
+    }
+  ],
   "history": [
     {
       "date": "2026-12-14",
