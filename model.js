@@ -1134,6 +1134,7 @@ function computePhaseForecast(baseP, opts) {
   const oRaw = opts || {};
   const isInverse = Boolean(oRaw.isInverse);
   const isLeverage = Boolean(oRaw.isLeverage);
+  const isEtf = Boolean(oRaw.isEtf || isInverse || isLeverage);
   // 인버스(곱버스·엔화인버스 등)는 기초자산/야간선물 선행지표 부호를 자동 반전(-1x)
   const flip = (v) => (Number.isFinite(v) ? -v : v);
   const o = isInverse ? {
@@ -1145,7 +1146,8 @@ function computePhaseForecast(baseP, opts) {
     esPct: flip(oRaw.esPct),
     k200Pct: flip(oRaw.k200Pct),
     peerAvgPct: flip(oRaw.peerAvgPct),
-    perpPct: flip(oRaw.perpPct)
+    perpPct: flip(oRaw.perpPct),
+    futFrgnEok: flip(oRaw.futFrgnEok)
   } : oRaw;
   const phase = o.phase || 'preopen';
   const isUs = Boolean(o.isUs);
@@ -1304,8 +1306,8 @@ function computePhaseForecast(baseP, opts) {
       factors.push({ label: '현재 시가 대비 위치', val: Number(openDiffPct.toFixed(2)), unit: '%' });
       expectedShiftPct = openDiffPct;
     }
-    // 장중 실시간 외국인 + 기관 수급 반영
-    const inv = o.investor;
+    // 장중 실시간 외국인 + 기관 수급 반영 (ETF·ETN은 LP 기관 수급 착시 방지를 위해 제외)
+    const inv = isEtf ? null : o.investor;
     if (inv && typeof inv === 'object') {
       let flowLogit = 0;
       if (Number.isFinite(inv.frgn) || Number.isFinite(inv.orgn)) {

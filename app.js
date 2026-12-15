@@ -155,7 +155,8 @@ const state = {
   scanData: null,
   scanError: '',
   stockListTab: 'preset', // 'preset' | 'recent'
-  picksMarket: 'KR', // 'KR' | 'US'
+  picksMarket: 'KR',
+  picksFilter: 'ALL', // 'KR' | 'US'
   picksData: null,
   picksUsData: null,
   picksLoading: false,
@@ -1078,6 +1079,9 @@ function evaluateScalpCheck(nowMs) {
   let c2Title = '30분 흐름·선행지표';
   let c2Val = '데이터 누적 중';
 
+  const isEtfProduct = Boolean(isStock && sp && (sp.isEtf || sp.isInverse || sp.isLeverage));
+  const isInvProduct = Boolean(isStock && sp && sp.isInverse);
+
   if (pr.phase === 'intraday') {
     c2Title = '최근 분위기';
     if (hist.length >= 2) {
@@ -1089,15 +1093,20 @@ function evaluateScalpCheck(nowMs) {
       c2Val = '초기 구간';
     }
   } else {
-    c2Title = '미국·선물 분위기';
+    c2Title = isEtfProduct ? (isInvProduct ? '기초자산 역방향' : '기초자산·선물') : '미국·선물 분위기';
     const fut = state.marketsData.FUTURES || {};
     const leadVals = [];
-    if (Number.isFinite(fut.NQ_pct)) leadVals.push(fut.NQ_pct);
+    if (isEtfProduct && sp && Array.isArray(sp.peers) && sp.peers.length) {
+      sp.peers.forEach(prIt => {
+        if (prIt && Number.isFinite(prIt.pct)) leadVals.push(isInvProduct ? -prIt.pct : prIt.pct);
+      });
+    }
+    if (Number.isFinite(fut.NQ_pct)) leadVals.push(isInvProduct ? -fut.NQ_pct : fut.NQ_pct);
     if (isStock && sp && sp.sessionTag === 'NXT 프리장') {
       const np = getNxtPrePct(sp);
       if (Number.isFinite(np)) leadVals.push(np);
     }
-    if (isStock && sp && sp.perp && Number.isFinite(sp.perp.pct)) leadVals.push(sp.perp.pct);
+    if (isStock && sp && sp.perp && Number.isFinite(sp.perp.pct)) leadVals.push(isInvProduct ? -sp.perp.pct : sp.perp.pct);
     if (leadVals.length) {
       const avgLead = leadVals.reduce((x, y) => x + y, 0) / leadVals.length;
       c2Pass = (dir === 'up' && avgLead > 0.15) || (dir === 'down' && avgLead < -0.15);
@@ -1107,13 +1116,38 @@ function evaluateScalpCheck(nowMs) {
     }
   }
 
-  // 3) 수급 일치 (장중) 또는 예상 밴드 참고 손절선 (장전/종가베팅)
+  // 3) 수급 일치 (일반 종목 장중) / 시가·일중흐름 (ETF·ETN 장중, LP 착시 제거) / 참고 손절선 (장전·종베)
   let c3Pass = false;
-  let c3Title = '외인·기관';
+  let c3Title = isEtfProduct ? '시가·일중흐름' : '외인·기관';
   let c3Val = '집계 대기';
 
   if (pr.phase === 'intraday' && isKr) {
-    if (isStock && sp && sp.kiwoomFlow && sp.kiwoomFlow.program && Number.isFinite(sp.kiwoomFlow.program.netAmtEok)) {
+    if (isEtfProduct && sp && Array.isArray(sp.rows) && sp.rows.length) {
+      c3Title = '시가·일중흐름';
+      const lastR = sp.rows[sp.rows.length - 1];
+      const curP = Number(lastR[1]);
+      const openP = Number(lastR[3]);
+      const highP = Number(lastR[4]);
+      const lowP = Number(lastR[5]);
+      if (Number.isFinite(curP) && Number.isFinite(openP) && openP > 0) {
+        const openDiff = ((curP / openP) - 1) * 100;
+        const rangePos = (Number.isFinite(highP) && Number.isFinite(lowP) && highP > lowP)
+          ? ((curP - lowP) / (highP - lowP))
+          : 0.5;
+        const posPct = Math.round(rangePos * 100);
+        if (dir === 'up') {
+          c3Pass = openDiff >= 0.2 && rangePos >= 0.50;
+          c3Val = c3Pass ? `시가위 ${fmtSigned(openDiff, '%')} (${posPct}%)` : `시가 ${fmtSigned(openDiff, '%')} (${posPct}%)`;
+        } else if (dir === 'down') {
+          c3Pass = openDiff <= -0.2 && rangePos <= 0.50;
+          c3Val = c3Pass ? `시가아래 ${fmtSigned(openDiff, '%')} (${posPct}%)` : `시가 ${fmtSigned(openDiff, '%')} (${posPct}%)`;
+        } else {
+          c3Val = `시가 ${fmtSigned(openDiff, '%')} (${posPct}%)`;
+        }
+      } else {
+        c3Val = '일중 시세 대기';
+      }
+    } else if (isStock && sp && sp.kiwoomFlow && sp.kiwoomFlow.program && Number.isFinite(sp.kiwoomFlow.program.netAmtEok)) {
       const pNet = sp.kiwoomFlow.program.netAmtEok;
       c3Title = '키움 프로그램';
       c3Pass = (dir === 'up' && pNet > 0) || (dir === 'down' && pNet < 0);
@@ -1232,6 +1266,7 @@ function evaluateScalpCheck(nowMs) {
     dir,
     verdictTone,
     passCount,
+    isEtfProduct,
     checks: [
       { title: dir === 'down' ? '하락 힘' : '상승 힘', val: c1Val, pass: c1Pass },
       { title: c2Title, val: c2Val, pass: c2Pass },
@@ -1539,15 +1574,23 @@ function renderPicksView() {
   }
 
   const picks = Array.isArray(pd.picks) ? pd.picks : [];
+  const etfPicks = (!isUs && Array.isArray(pd.etf_picks)) ? pd.etf_picks : [];
+  const pFilter = isUs ? 'STOCK' : (state.picksFilter || 'ALL');
   const hist = Array.isArray(pd.history) ? pd.history : [];
   const avgHist = hist.length ? (hist.reduce((s, x) => s + (Number(x.ret_pct) || 0), 0) / hist.length) : NaN;
   const avgCol = Number.isFinite(avgHist) ? (avgHist >= 0 ? c.up : c.down) : c.muted;
 
   let html = switchBar + `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
     <div class="min-w-0">
-      <div class="text-sm font-black tracking-tight">${isUs ? '미국장 추천 종목' : '국내 추천 종목'} TOP ${picks.length}</div>
+      <div class="text-sm font-black tracking-tight">${isUs ? `미국장 추천 종목 TOP ${picks.length}` : `국내 추천 · 일반 ${picks.length} + ETF·ETN ${etfPicks.length}`}</div>
       <div class="text-[10.5px] font-bold opacity-60 truncate mt-0.5">${pd.is_sample ? pd.updated_kst : `${pd.updated_kst} · ${isUs ? '22:40 프리장 확인용 1~3일 스윙' : '아침 프리장 전 1~2일 스윙'}`}</div>
     </div>
+    ${!isUs ? `<div class="flex items-center gap-1.5">
+      ${[['ALL', `전체 (${picks.length + etfPicks.length})`], ['STOCK', `📈 일반 종목 (${picks.length})`], ['ETF', `📦 ETF·ETN (${etfPicks.length})`]].map(([k, lbl]) => {
+        const active = pFilter === k;
+        return `<button type="button" data-picks-filter="${k}" class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-colors" style="background-color:${active ? (d ? '#F8FAFC' : '#111827') : c.tile}; color:${active ? (d ? '#111827' : '#FFFFFF') : c.muted}; border:1px solid ${c.border};">${lbl}</button>`;
+      }).join('')}
+    </div>` : ''}
     <div class="grid grid-cols-3 gap-2 text-center tabular">
       <div class="p-2 rounded-2xl" style="${tileStyle}">
         <div class="text-[10px] font-bold opacity-60">${isUs ? '미국 스캔' : '전종목 스캔'}</div>
@@ -1564,20 +1607,25 @@ function renderPicksView() {
     </div>
   </div>`;
 
-  for (let i = 0; i < picks.length; i++) {
-    const p = picks[i];
+  const renderPickCard = (p, idx, isEtfCard) => {
     const pCol = Number(p.pct) >= 0 ? c.up : c.down;
     const isUsd = isUs || p.currency === 'USD';
     const fmtP = (v) => isUsd ? ('$' + fmtNum(v, 2)) : (fmtNum(v, 0) + '원');
     const metaTxt = isUsd
       ? `${p.short_pct > 0 ? `공매도 ${p.short_pct}% · ` : ''}거래대금 $${fmtNum(p.tr_mil || 0, 0)}M · 거래량 ${p.vol_ratio}배`
       : `거래대금 ${fmtNum(p.tr_eok || 0, 0)}억 · 거래량 ${p.vol_ratio}배`;
+    const prodBadge = p.is_inverse
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.down}1A; color:${c.down};">인버스</span>`
+      : p.is_leverage
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.up}1A; color:${c.up};">레버리지</span>`
+        : (isEtfCard ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${accentBg}; color:${accentCol};">${p.market || 'ETF'}</span>` : '');
 
-    html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
+    return `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-1 flex-wrap mb-1">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${accentBg}; color:${accentCol};">${i + 1}위</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${accentBg}; color:${accentCol};">${idx + 1}위</span>
+            ${prodBadge}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold opacity-75" style="${tileStyle}">${p.sector || '기타'}</span>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.up}18; color:${c.up};">${p.concept || '추천'}</span>
           </div>
@@ -1613,6 +1661,19 @@ function renderPicksView() {
         <button type="button" data-pick-open="${p.code}" data-pick-name="${p.name}" class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0" style="background-color:${accentBg}; color:${accentCol};">종목 관측으로 보기 →</button>
       </div>
     </div>`;
+  };
+
+  if (pFilter === 'ALL' || pFilter === 'STOCK') {
+    if (!isUs) html += `<div class="px-1 pt-1 text-xs font-black opacity-80">📈 일반 종목 추천 TOP ${picks.length}</div>`;
+    picks.forEach((p, i) => { html += renderPickCard(p, i, false); });
+  }
+  if (!isUs && (pFilter === 'ALL' || pFilter === 'ETF')) {
+    html += `<div class="px-1 pt-2 text-xs font-black opacity-80">📦 ETF·ETN 추천 TOP ${etfPicks.length}</div>`;
+    if (etfPicks.length) {
+      etfPicks.forEach((p, i) => { html += renderPickCard(p, i, true); });
+    } else {
+      html += `<div class="rounded-[24px] p-4 text-center text-xs font-bold opacity-60" style="${cardStyle}">다음 18:05 스캔 실행 후 ETF·ETN 추천이 자동으로 채워집니다.</div>`;
+    }
   }
 
   if (!isUs) {
@@ -1699,6 +1760,12 @@ function renderPicksView() {
 
   box.innerHTML = html;
   bindSwitch();
+  box.querySelectorAll('[data-picks-filter]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.picksFilter = el.dataset.picksFilter || 'ALL';
+      renderPicksView();
+    });
+  });
   const bSt = document.getElementById('btn-refresh-stats');
   if (bSt) bSt.onclick = () => fetchOracleStats(true);
   box.querySelectorAll('[data-pick-open]').forEach(btn => {
@@ -1744,33 +1811,51 @@ function renderScanBox() {
     return;
   }
   const sd = state.scanData;
-  const picks = Array.isArray(sd.topPicks) ? sd.topPicks : [];
+  const stockPicks = Array.isArray(sd.topPicks) ? sd.topPicks : [];
+  const etfPicks = Array.isArray(sd.etfTopPicks) ? sd.etfTopPicks : [];
   let html = `<div class="flex items-center justify-between gap-2">
-    <div class="text-[11px] font-black">🔥 초입 매수 후보 TOP ${picks.length} <span class="font-bold opacity-55">(${sd.modeLabel || '실시간'} · ${sd.scannedCount || 0}종목)</span></div>
+    <div class="text-[11px] font-black">🔥 실시간 주도주 스캔 <span class="font-bold opacity-55">(${sd.modeLabel || '실시간'} · ${sd.scannedCount || 0}종목)</span></div>
     <button id="btn-scan-close" type="button" class="text-[10px] font-bold opacity-55">닫기</button>
   </div>`;
-  if (!picks.length) {
+
+  const renderScanGroup = (title, items, isEtfGroup) => {
+    let g = `<div class="mt-2 space-y-1.5">
+      <div class="text-[10.5px] font-black opacity-75 px-0.5">${title} (${items.length})</div>`;
+    if (!items.length) {
+      g += `<div class="text-[10.5px] opacity-55 py-2 text-center rounded-2xl" style="${tileStyle}">조건에 맞는 ${isEtfGroup ? 'ETF·ETN' : '일반 종목'}이 아직 없습니다.</div>`;
+    } else {
+      items.forEach((pk, idx) => {
+        const pCol = pk.pct >= 0 ? c.up : c.down;
+        const sCol = pk.score >= 20 ? c.up : pk.score <= -20 ? c.down : c.muted;
+        const badge = pk.isInverse
+          ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:${c.down}1A; color:${c.down};">인버스</span>`
+          : pk.isLeverage
+            ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:${c.up}1A; color:${c.up};">레버리지</span>`
+            : (isEtfGroup ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:rgba(99,102,241,0.16); color:${state.dark ? '#A5B4FC' : '#4338CA'};">ETF·ETN</span>` : '');
+        g += `<button type="button" data-scan-pick="${pk.name}" data-scan-code="${pk.code || ''}" class="w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2 transition-colors" style="${tileStyle}">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md" style="background-color:${sCol}1A; color:${sCol};">${idx + 1}위</span>
+              <span class="text-xs font-extrabold truncate">${pk.isFav ? '★ ' : ''}${pk.name}</span>${badge}${pk.isPick ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:rgba(99,102,241,0.16); color:${state.dark ? '#A5B4FC' : '#4338CA'};">18시추천</span>` : ''}
+            </div>
+            <div class="text-[10px] font-semibold opacity-65 truncate mt-0.5">${pk.reason}</div>
+          </div>
+          <div class="text-right shrink-0 tabular">
+            <div class="text-xs font-black" style="color:${sCol}">${pk.score > 0 ? '+' : ''}${pk.score}점</div>
+            <div class="text-[10px] font-bold" style="color:${pCol}">${fmtNum(pk.price, 0)}원 (${fmtSigned(pk.pct, '%')})</div>
+          </div>
+        </button>`;
+      });
+    }
+    g += `</div>`;
+    return g;
+  };
+
+  if (!stockPicks.length && !etfPicks.length) {
     html += `<div class="text-[11px] opacity-65 py-2 text-center">현재 조건에 맞는 종목을 찾지 못했습니다.</div>`;
   } else {
-    html += `<div class="space-y-1.5">`;
-    picks.forEach((pk, idx) => {
-      const pCol = pk.pct >= 0 ? c.up : c.down;
-      const sCol = pk.score >= 20 ? c.up : pk.score <= -20 ? c.down : c.muted;
-      html += `<button type="button" data-scan-pick="${pk.name}" data-scan-code="${pk.code || ''}" class="w-full text-left p-2.5 rounded-2xl flex items-center justify-between gap-2 transition-colors" style="${tileStyle}">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md" style="background-color:${sCol}1A; color:${sCol};">${idx + 1}위</span>
-            <span class="text-xs font-extrabold truncate">${pk.isFav ? '★ ' : ''}${pk.name}</span>${pk.isPick ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:rgba(99,102,241,0.16); color:${state.dark ? '#A5B4FC' : '#4338CA'};">18시추천</span>` : ''}
-          </div>
-          <div class="text-[10px] font-semibold opacity-65 truncate mt-0.5">${pk.reason}</div>
-        </div>
-        <div class="text-right shrink-0 tabular">
-          <div class="text-xs font-black" style="color:${sCol}">${pk.score > 0 ? '+' : ''}${pk.score}점</div>
-          <div class="text-[10px] font-bold" style="color:${pCol}">${fmtNum(pk.price, 0)}원 (${fmtSigned(pk.pct, '%')})</div>
-        </div>
-      </button>`;
-    });
-    html += `</div>`;
+    html += renderScanGroup('📈 일반 종목 TOP 5', stockPicks, false);
+    html += renderScanGroup('📦 ETF·ETN TOP 5', etfPicks, true);
   }
   box.innerHTML = html;
   const closeBtn = document.getElementById('btn-scan-close');
@@ -1821,7 +1906,7 @@ function renderScalpCard() {
   box.innerHTML = `
     <div class="mb-2.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[10px] font-extrabold opacity-55">단타 한눈에 보기</span>
+        <div class="flex items-center gap-1.5"><span class="text-[10px] font-extrabold opacity-55">단타 한눈에 보기</span>${chk.isEtfProduct ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md" style="background-color:rgba(99,102,241,0.16); color:${state.dark ? '#A5B4FC' : '#4338CA'};">📦 ETF·ETN 전용</span>` : ''}</div>
         <span class="text-[10px] font-black px-2 py-0.5 rounded-full" style="background-color:${vCol}1A; color:${vCol};">${chk.passCount}/3 충족</span>
       </div>
       <div class="mt-1 flex items-center gap-2">
@@ -2822,6 +2907,7 @@ async function fetchStockData(query, silent = false) {
       sector: data.sector || 'general',
       isInverse: Boolean(data.isInverse),
       isLeverage: Boolean(data.isLeverage),
+      isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
       progress: autoInfo.progress,
       vol: analysis ? analysis.vol10 : 2.1,
       curPrice: last ? last[1] : NaN,
@@ -2915,6 +3001,7 @@ function bindEvents() {
         sector: data.sector || 'general',
       isInverse: Boolean(data.isInverse),
       isLeverage: Boolean(data.isLeverage),
+      isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
         progress: autoInfo.progress || 0.45,
         vol: state.stockAnalysis ? state.stockAnalysis.vol10 : 2.1,
         curPrice: last ? last[1] : NaN,
@@ -3306,6 +3393,7 @@ async function enrichHoldingsLiveProfiles(force = false) {
           sector: data.sector || 'general',
       isInverse: Boolean(data.isInverse),
       isLeverage: Boolean(data.isLeverage),
+      isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
           progress: autoInfo.progress,
           vol: analysis ? analysis.vol10 : 2.1,
           curPrice: last ? last[1] : NaN,
