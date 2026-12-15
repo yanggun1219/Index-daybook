@@ -1879,7 +1879,7 @@ function renderScanBox() {
 function renderFuturesBandCard() {
   const box = document.getElementById('futures-band-card');
   if (!box) return;
-  const sp = state.stockProfile;
+  const sp = state.stockPayload;
   if (state.tab !== 'STOCK' || !sp || !sp.isKr || !Array.isArray(sp.rows) || sp.rows.length < 12) {
     box.classList.add('hidden');
     return;
