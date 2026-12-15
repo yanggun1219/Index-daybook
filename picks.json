@@ -1,9 +1,9 @@
 {
   "scan_date": "2026-12-15",
-  "updated_kst": "2026-12-15 19:49 KST",
-  "universe_count": 3087,
-  "candidate_count": 65,
-  "qualified_count": 6,
+  "updated_kst": "2026-12-15 20:51 KST",
+  "universe_count": 2955,
+  "candidate_count": 50,
+  "qualified_count": 4,
   "picks": [
     {
       "code": "161390",
@@ -31,31 +31,6 @@
       ]
     },
     {
-      "code": "476760",
-      "name": "ACE 미국30년국채액티브",
-      "market": "KOSPI",
-      "is_etf": false,
-      "is_inverse": false,
-      "is_leverage": false,
-      "sector": "기타",
-      "concept": "추세 돌파",
-      "score": 76,
-      "price": 8720,
-      "pct": 2.11,
-      "tr_eok": 384,
-      "vol_ratio": 5.81,
-      "entry_price": 8720,
-      "target_price": 8999,
-      "target_pct": 3.2,
-      "stop_price": 8502,
-      "stop_pct": -2.5,
-      "reasons": [
-        "20일 전고점(8,705원) 돌파 시도 · 거래량 5.8배 동반",
-        "거래대금 384억으로 시장 자금 집중",
-        "단기 모멘텀 강해 익일 갭상승 노림수"
-      ]
-    },
-    {
       "code": "277810",
       "name": "레인보우로보틱스",
       "market": "KOSDAQ",
@@ -65,18 +40,18 @@
       "sector": "기타",
       "concept": "외인·기관 쌍끌이",
       "score": 80,
-      "price": 608000,
-      "pct": 7.8,
-      "tr_eok": 1670,
-      "vol_ratio": 1.13,
-      "entry_price": 608000,
-      "target_price": 649800,
+      "price": 610000,
+      "pct": 8.16,
+      "tr_eok": 1695,
+      "vol_ratio": 1.15,
+      "entry_price": 610000,
+      "target_price": 651938,
       "target_pct": 6.9,
-      "stop_price": 580640,
+      "stop_price": 582550,
       "stop_pct": -4.5,
       "reasons": [
-        "최근일(12/15) 외인(+71,711)·기관(+21,942) + 3일 누적 외인(+85,501)·기관(+37,802) 쌍끌이",
-        "거래대금 1,670억 유입 · 20일선 상회 흐름",
+        "최근일(12/15) 외인(+71,879)·기관(+21,872) + 3일 누적 외인(+85,669)·기관(+37,732) 쌍끌이",
+        "거래대금 1,695억 유입 · 20일선 상회 흐름",
         "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성"
       ]
     },
@@ -89,19 +64,19 @@
       "is_leverage": false,
       "sector": "기타",
       "concept": "추세 돌파",
-      "score": 72,
-      "price": 116400,
-      "pct": 6.79,
-      "tr_eok": 1204,
-      "vol_ratio": 1.9,
-      "entry_price": 116400,
-      "target_price": 124403,
+      "score": 73,
+      "price": 116600,
+      "pct": 6.97,
+      "tr_eok": 1214,
+      "vol_ratio": 1.92,
+      "entry_price": 116600,
+      "target_price": 124616,
       "target_pct": 6.9,
-      "stop_price": 111162,
+      "stop_price": 111353,
       "stop_pct": -4.5,
       "reasons": [
         "20일 전고점(115,600원) 돌파 시도 · 거래량 1.9배 동반",
-        "거래대금 1,204억으로 시장 자금 집중",
+        "거래대금 1,214억으로 시장 자금 집중",
         "단기 모멘텀 강해 익일 갭상승 노림수"
       ]
     },
@@ -117,8 +92,8 @@
       "score": 57,
       "price": 65500,
       "pct": 1.55,
-      "tr_eok": 850,
-      "vol_ratio": 0.61,
+      "tr_eok": 851,
+      "vol_ratio": 0.62,
       "entry_price": 65500,
       "target_price": 69548,
       "target_pct": 6.2,
@@ -131,33 +106,7 @@
       ]
     }
   ],
-  "etf_picks": [
-    {
-      "code": "479080",
-      "name": "1Q ӴϸϾƼ",
-      "market": "ETF",
-      "is_etf": true,
-      "is_inverse": false,
-      "is_leverage": false,
-      "sector": "기타",
-      "concept": "조용한 매집",
-      "score": 81,
-      "price": 52795,
-      "pct": 0.01,
-      "tr_eok": 11,
-      "vol_ratio": 0.39,
-      "entry_price": 52795,
-      "target_price": 54484,
-      "target_pct": 3.2,
-      "stop_price": 51998,
-      "stop_pct": -1.5,
-      "reasons": [
-        "최근 거래량 평소 대비 15.5배 급증에도 주가 +0.0%로 매물 소화",
-        "대량 손바뀜 후 가격 안정",
-        "60일 고점 대비 +0.0% 위치로 부담 적은 자리"
-      ]
-    }
-  ],
+  "etf_picks": [],
   "history": [
     {
       "date": "2026-12-14",
