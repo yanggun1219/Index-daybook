@@ -22,7 +22,7 @@ HEADERS = {
     "Referer": "https://m.stock.naver.com/",
 }
 SKIP_NAME_RE = re.compile(
-    r"(스팩|SPAC|리츠|CD금리|KOFR|머니마켓|단기통안채|초단기채|단기채|파킹|우$|우B$|우C$)",
+    r"(스팩|SPAC|리츠|CD금리|CD91|KOFR|SOFR|MMF|머니마켓|단기통안채|통안채|초단기|단기채|국고채|국채|회사채|은행채|종합채|금리액티브|양도성예금|파킹|우$|우B$|우C$)",
     re.IGNORECASE,
 )
 
@@ -30,7 +30,16 @@ SKIP_NAME_RE = re.compile(
 def fetch_json(url: str, timeout: float = 6.0):
     req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+        raw = resp.read()
+        cs = (resp.headers.get_content_charset() or "").lower()
+        if cs in ("euc-kr", "ks_c_5601-1987", "cp949"):
+            text = raw.decode("cp949", errors="ignore")
+        else:
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = raw.decode("cp949", errors="ignore")
+        return json.loads(text)
 
 
 def fetch_text(url: str, timeout: float = 6.0) -> str:
@@ -361,6 +370,11 @@ def score_candidate(det):
     # 진짜 쌍끌이: 최근 3일 누적뿐 아니라 가장 최근 거래일(당일)도 외인·기관 모두 순매수여야 인정
     both_buy = (frgn_d0 > 0 and orgn_d0 > 0 and frgn_3d > 0 and orgn_3d > 0)
     any_inst_buy = (frgn_3d + orgn_3d) > 0 and (frgn_d0 + orgn_d0) > 0
+
+    # 10일 평균 일중 변동폭이 0.35% 미만이면 파킹형·금리형·초단기채 상품이므로 스윙 추천 제외
+    atr10_check = sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-10:] if r[4] > 0) / max(1, len(rows[-10:]))
+    if atr10_check < 0.35:
+        return None
 
     # 너무 급등(+16% 이상)하거나 20일 대비 과열(+28% 이상)은 제외
     if day_pct > 16.0 or day_pct < -6.0:
