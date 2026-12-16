@@ -1,3 +1,4 @@
+```python
 #!/usr/bin/env python3
 """
 오늘의 추천 종목 (전종목 스캔 · 섹터/컨셉 분산 TOP 5)
@@ -22,7 +23,11 @@ HEADERS = {
     "Referer": "https://m.stock.naver.com/",
 }
 SKIP_NAME_RE = re.compile(
-    r"(스팩|SPAC|리츠|CD금리|CD91|KOFR|SOFR|MMF|머니마켓|단기통안채|통안채|초단기|단기채|국고채|국채|회사채|은행채|종합채|금리액티브|양도성예금|파킹|우$|우B$|우C$)",
+    r"(스팩|SPAC|리츠|커버드콜|CD금리|CD91|KOFR|SOFR|MMF|머니마켓|단기통안채|통안채|초단기|단기채|국고채|국채|회사채|은행채|종합채|금리액티브|양도성예금|파킹|우$|우B$|우C$)",
+    re.IGNORECASE,
+)
+ETF_NAME_RE = re.compile(
+    r"^(KODEX|TIGER|RISE|ACE|SOL|HANARO|PLUS|KIWOOM|TIMEFOLIO|TIME|WON|1Q|KoAct|KBSTAR|KOSEF|ARIRANG|KINDEX|FOCUS|TREX|MASTER|HK|SMART|마이티|히어로즈|파워|에셋플러스|TRUSTON|UNICORN|VITA)\b|\b(ETF|ETN)\b|ETN(\(H\))?$|인버스|곱버스|레버리지|2X\b|선물(\(H\))?",
     re.IGNORECASE,
 )
 
@@ -136,7 +141,7 @@ def fetch_all_kr_stocks():
                 all_items.append({
                     "code": code,
                     "name": name,
-                    "market": market,
+                    "market": ("ETN" if "ETN" in name.upper() else ("ETF" if ETF_NAME_RE.search(name) else market)),
                     "price": close_p,
                     "pct": pct,
                     "volume": vol,
@@ -382,8 +387,8 @@ def score_candidate(det):
     if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 28.0:
         return None
 
-    is_etf = det.get("market") in ("ETF", "ETN")
     nm = str(det.get("name") or "")
+    is_etf = (det.get("market") in ("ETF", "ETN")) or bool(ETF_NAME_RE.search(nm))
     is_inverse = bool(re.search(r"인버스|곱버스|숏|inverse|short", nm, re.I))
     is_leverage = bool(re.search(r"레버리지|2X|2배|울트라", nm, re.I))
 
@@ -741,3 +746,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
