@@ -1,4 +1,3 @@
-```python
 #!/usr/bin/env python3
 """
 오늘의 추천 종목 (전종목 스캔 · 섹터/컨셉 분산 TOP 5)
@@ -746,4 +745,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-```
