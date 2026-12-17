@@ -157,6 +157,8 @@ const state = {
   stockListTab: 'preset', // 'preset' | 'recent'
   picksMarket: 'KR',
   picksFilter: 'ALL', // 'KR' | 'US'
+  statsSort: 'winRate', // 'winRate' | 'avgRet' | 'n'
+  statsExpanded: false,
   picksData: null,
   picksUsData: null,
   picksLoading: false,
@@ -1683,76 +1685,172 @@ function renderPicksView() {
     const osd = state.oracleStats;
     const tot = osd && osd.total ? osd.total : null;
     const nTot = tot ? Number(tot.n || 0) : 0;
+    const sortKey = state.statsSort || 'winRate';
+    const isExp = Boolean(state.statsExpanded);
+    const chipBase = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold transition-colors cursor-pointer';
+    const chipOn = `background:${c.up};color:#fff;`;
+    const chipOff = `background:${d ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)'};color:${c.text};opacity:0.75;`;
+
     html += `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
-      <div class="flex items-center justify-between gap-2">
-        <div class="text-xs font-black">📊 갈래별 누적 성적 (오라클 DB)</div>
-        <button id="btn-refresh-stats" type="button" class="text-[10px] font-bold opacity-60">↻ 갱신</button>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="text-xs font-black tracking-tight">📊 갈래별 누적 성적 <span class="text-[10px] font-bold opacity-55">(${nTot}건)</span></div>
+        <div class="flex items-center gap-1">
+          ${nTot > 0 ? `
+          <button type="button" data-stats-sort="winRate" class="${chipBase}" style="${sortKey === 'winRate' ? chipOn : chipOff}">승률순</button>
+          <button type="button" data-stats-sort="avgRet" class="${chipBase}" style="${sortKey === 'avgRet' ? chipOn : chipOff}">수익순</button>
+          <button type="button" data-stats-sort="n" class="${chipBase}" style="${sortKey === 'n' ? chipOn : chipOff}">건수순</button>
+          ` : ''}
+          <button id="btn-refresh-stats" type="button" class="text-[11px] font-bold opacity-65 px-1.5" aria-label="성적 갱신">↻</button>
+        </div>
       </div>`;
+
     if (nTot > 0) {
-      const wrCol = tot.winRate >= 50 ? c.up : c.down;
-      html += `<div class="grid grid-cols-3 gap-2 text-center tabular">
-        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-          <div class="text-[10px] font-bold opacity-60">종가 승률 (${nTot}건)</div>
-          <div class="text-sm font-black mt-0.5" style="color:${wrCol}">${tot.winRate.toFixed(1)}%</div>
-          <div class="text-[9.5px] font-bold opacity-60">평균 ${fmtSigned(tot.avgRet, '%')}</div>
-        </div>
-        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-          <div class="text-[10px] font-bold opacity-60">장중 +2.5% 도달</div>
-          <div class="text-sm font-black mt-0.5" style="color:${c.up}">▲ ${tot.tp25Rate.toFixed(1)}%</div>
-          <div class="text-[9.5px] font-bold opacity-60">트레일링 기회</div>
-        </div>
-        <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-          <div class="text-[10px] font-bold opacity-60">손절(-3.5%) 터치</div>
-          <div class="text-sm font-black mt-0.5" style="color:${c.down}">▼ ${tot.sl35Rate.toFixed(1)}%</div>
-          <div class="text-[9.5px] font-bold opacity-60">위험 빈도</div>
-        </div>
-      </div>`;
-      const byC = Array.isArray(osd.byConcept) ? osd.byConcept : [];
+      const byC_raw = Array.isArray(osd.byConcept) ? osd.byConcept.slice() : [];
+      const byG = Array.isArray(osd.byGap) ? osd.byGap.slice() : [];
+      const rec = Array.isArray(osd.recent) ? osd.recent.slice() : [];
+
+      // 정렬 (표본 1건 이상 우선)
+      const byC = byC_raw.sort((a, b) => {
+        if (sortKey === 'avgRet') return (Number(b.avgRet) - Number(a.avgRet)) || (Number(b.winRate) - Number(a.winRate));
+        if (sortKey === 'n') return (Number(b.n) - Number(a.n)) || (Number(b.winRate) - Number(a.winRate));
+        return (Number(b.winRate) - Number(a.winRate)) || (Number(b.avgRet) - Number(a.avgRet));
+      });
+
+      // 1) 핵심 요약: 갈래별 순위표 (승률 + 미니 막대 + 평균 수익)
       if (byC.length) {
-        html += `<div class="space-y-1.5">
-          <div class="text-[10.5px] font-extrabold opacity-70">컨셉별 성적</div>
-          ${byC.map(r => {
-            const rc = r.avgRet >= 0 ? c.up : c.down;
-            const ar = r.avgRet > 0 ? '▲' : (r.avgRet < 0 ? '▼' : '—');
-            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
-              <span class="truncate"><b>${r.concept}</b> <span class="opacity-60">(${r.n}건 · 승률 ${r.winRate.toFixed(0)}% · +2.5% ${r.tp25Rate.toFixed(0)}%)</span></span>
-              <span class="font-black shrink-0" style="color:${rc}">${ar} ${fmtSigned(r.avgRet, '%')}</span>
-            </div>`;
-          }).join('')}
-        </div>`;
+        html += `<div class="space-y-1.5">`;
+        byC.forEach((r, idx) => {
+          const wr = Number(r.winRate || 0);
+          const avg = Number(r.avgRet || 0);
+          const tp25 = Number(r.tp25Rate || 0);
+          const rc = avg > 0 ? c.up : (avg < 0 ? c.down : c.muted);
+          const wrCol = wr >= 50 ? c.up : c.down;
+          const ar = avg > 0 ? '▲' : (avg < 0 ? '▼' : '—');
+          const rankMark = idx === 0 ? '★ 1위' : `${idx + 1}위`;
+          const barW = Math.max(4, Math.min(100, Math.round(wr)));
+          html += `<div class="px-3 py-2.5 rounded-2xl space-y-1.5 tabular" style="${tileStyle}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="${idx === 0 ? `background:${c.up}26;color:${c.up};` : `background:${d ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'};opacity:0.8;`}">${rankMark}</span>
+                <span class="text-[11.5px] font-black truncate">${r.concept}</span>
+                <span class="text-[10px] font-bold opacity-55 shrink-0">${r.n}건</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                <span class="font-black" style="color:${wrCol}">승률 ${wr.toFixed(0)}%</span>
+                <span class="font-black" style="color:${rc}">${ar} ${fmtSigned(avg, '%')}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="flex-1 h-1.5 rounded-full overflow-hidden" style="background:${d ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}">
+                <div class="h-full rounded-full" style="width:${barW}%;background:${wrCol};"></div>
+              </div>
+              <span class="text-[9.5px] font-bold opacity-60 shrink-0">장중+2.5% ${tp25.toFixed(0)}%</span>
+            </div>
+          </div>`;
+        });
+        html += `</div>`;
       }
-      const byG = Array.isArray(osd.byGap) ? osd.byGap : [];
+
+      // 2) 부수 인사이트: 언제 사서 언제 팔면 승률이 좋은지 자동 진단
+      const insightLines = [];
       if (byG.length) {
-        html += `<div class="space-y-1.5">
-          <div class="text-[10.5px] font-extrabold opacity-70">아침 출발 갭별 성적</div>
-          ${byG.map(r => {
-            const rc = r.avgRet >= 0 ? c.up : c.down;
-            const ar = r.avgRet > 0 ? '▲' : (r.avgRet < 0 ? '▼' : '—');
-            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
-              <span class="truncate"><b>${r.gapBucket}</b> <span class="opacity-60">(${r.n}건 · 승률 ${r.winRate.toFixed(0)}%)</span></span>
-              <span class="font-black shrink-0" style="color:${rc}">${ar} ${fmtSigned(r.avgRet, '%')}</span>
-            </div>`;
-          }).join('')}
+        const gQual = byG.filter(x => Number(x.n || 0) >= 2);
+        const gPool = gQual.length ? gQual : byG;
+        const bestG = gPool.slice().sort((a, b) => (Number(b.winRate) - Number(a.winRate)) || (Number(b.avgRet) - Number(a.avgRet)))[0];
+        if (bestG) {
+          insightLines.push(`• <b>추천 진입(언제 살까)</b>: <b>${bestG.gapBucket}</b> 출발 시 승률 <b>${Number(bestG.winRate).toFixed(0)}%</b> · 평균 ${fmtSigned(bestG.avgRet, '%')} (${bestG.n}건)`);
+        }
+      }
+      const totWr = Number(tot.winRate || 0);
+      const totTp = Number(tot.tp25Rate || 0);
+      const totSl = Number(tot.sl35Rate || 0);
+      if (totTp >= totWr + 10) {
+        insightLines.push(`• <b>추천 청산(언제 팔까)</b>: 장중 +2.5% 도달(<b>${totTp.toFixed(0)}%</b>)이 종가 승률(<b>${totWr.toFixed(0)}%</b>)보다 높음 → <b>장중 분할익절·트레일링 유리</b>`);
+      } else if (totWr >= 55 && Number(tot.avgRet || 0) > 0) {
+        insightLines.push(`• <b>추천 청산(언제 팔까)</b>: 종가 승률(<b>${totWr.toFixed(0)}%</b>)이 탄탄함 → <b>15:20 종가·익일 갭 보유 유리</b> (손절 터치 ${totSl.toFixed(0)}%)`);
+      } else {
+        insightLines.push(`• <b>추천 청산(언제 팔까)</b>: 장중 +2.5% 도달 <b>${totTp.toFixed(0)}%</b> / 손절(-3.5%) 터치 <b>${totSl.toFixed(0)}%</b> → <b>짧은 목표가 익절 권장</b>`);
+      }
+      if (byC.length >= 2) {
+        const bestC = byC_raw.slice().sort((a, b) => (Number(b.winRate) - Number(a.winRate)) || (Number(b.avgRet) - Number(a.avgRet)))[0];
+        const worstC = byC_raw.filter(x => Number(x.n || 0) >= 2).sort((a, b) => Number(a.avgRet) - Number(b.avgRet))[0];
+        if (bestC) {
+          const warnTxt = (worstC && worstC.concept !== bestC.concept && Number(worstC.avgRet) < 0)
+            ? ` · 주의: <b>${worstC.concept}</b>(${fmtSigned(worstC.avgRet, '%')})`
+            : '';
+          insightLines.push(`• <b>현재 강세 갈래</b>: <b>${bestC.concept}</b> (${Number(bestC.winRate).toFixed(0)}% / ${fmtSigned(bestC.avgRet, '%')})${warnTxt}`);
+        }
+      }
+      if (nTot < 10) {
+        insightLines.push(`• <span class="opacity-65">표본 ${nTot}건 — 20건 이상 쌓이면 통계 신뢰도가 올라갑니다.</span>`);
+      }
+
+      if (insightLines.length) {
+        html += `<div class="p-3 rounded-2xl space-y-1 text-[10.5px] font-semibold leading-relaxed" style="${tileStyle}">
+          <div class="text-[10.5px] font-black opacity-85">💡 매매 타이밍 인사이트</div>
+          ${insightLines.map(ln => `<div>${ln}</div>`).join('')}
         </div>`;
       }
-      const rec = Array.isArray(osd.recent) ? osd.recent : [];
-      if (rec.length) {
-        html += `<div class="space-y-1.5">
-          <div class="text-[10.5px] font-extrabold opacity-70">최근 자동 채점 기록</div>
-          ${rec.slice(0, 8).map(h => {
-            const hc = h.retPct >= 0 ? c.up : c.down;
-            const ar = h.retPct > 0 ? '▲' : (h.retPct < 0 ? '▼' : '—');
-            const mx = Number.isFinite(h.maxRetPct) ? ` · 최고 ${fmtSigned(h.maxRetPct, '%')}` : '';
-            return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
-              <span class="truncate">${h.date.slice(5)} · <b>${h.name}</b> <span class="opacity-60">(${h.concept || ''}${mx})</span></span>
-              <span class="font-black shrink-0" style="color:${hc}">${ar} ${fmtSigned(h.retPct, '%')}</span>
-            </div>`;
-          }).join('')}
-        </div>`;
+
+      // 3) 기존 상세 데이터는 아코디언에 숨김 → 누르면 펼쳐짐
+      html += `<button id="btn-toggle-stats-detail" type="button" class="w-full py-2 px-3 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer" style="${tileStyle}">
+        <span>${isExp ? '▲ 상세 데이터 접기' : `▼ 상세 데이터 보기 (전체지표 · 갭별 · 최근 ${Math.min(rec.length, 8)}건)`}</span>
+      </button>`;
+
+      if (isExp) {
+        const wrCol = totWr >= 50 ? c.up : c.down;
+        html += `<div class="space-y-3 pt-1">
+          <div class="grid grid-cols-3 gap-2 text-center tabular">
+            <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+              <div class="text-[10px] font-bold opacity-60">종가 승률 (${nTot}건)</div>
+              <div class="text-sm font-black mt-0.5" style="color:${wrCol}">${totWr.toFixed(1)}%</div>
+              <div class="text-[9.5px] font-bold opacity-60">평균 ${fmtSigned(tot.avgRet, '%')}</div>
+            </div>
+            <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+              <div class="text-[10px] font-bold opacity-60">장중 +2.5% 도달</div>
+              <div class="text-sm font-black mt-0.5" style="color:${c.up}">▲ ${totTp.toFixed(1)}%</div>
+              <div class="text-[9.5px] font-bold opacity-60">트레일링 기회</div>
+            </div>
+            <div class="p-2.5 rounded-2xl" style="${tileStyle}">
+              <div class="text-[10px] font-bold opacity-60">손절(-3.5%) 터치</div>
+              <div class="text-sm font-black mt-0.5" style="color:${c.down}">▼ ${totSl.toFixed(1)}%</div>
+              <div class="text-[9.5px] font-bold opacity-60">위험 빈도</div>
+            </div>
+          </div>`;
+
+        if (byG.length) {
+          html += `<div class="space-y-1.5">
+            <div class="text-[10.5px] font-extrabold opacity-70">아침 출발 갭별 성적</div>
+            ${byG.map(r => {
+              const rc = r.avgRet >= 0 ? c.up : c.down;
+              const ar = r.avgRet > 0 ? '▲' : (r.avgRet < 0 ? '▼' : '—');
+              return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+                <span class="truncate"><b>${r.gapBucket}</b> <span class="opacity-60">(${r.n}건 · 승률 ${Number(r.winRate).toFixed(0)}%)</span></span>
+                <span class="font-black shrink-0" style="color:${rc}">${ar} ${fmtSigned(r.avgRet, '%')}</span>
+              </div>`;
+            }).join('')}
+          </div>`;
+        }
+
+        if (rec.length) {
+          html += `<div class="space-y-1.5">
+            <div class="text-[10.5px] font-extrabold opacity-70">최근 자동 채점 기록</div>
+            ${rec.slice(0, 8).map(h => {
+              const hc = h.retPct >= 0 ? c.up : c.down;
+              const ar = h.retPct > 0 ? '▲' : (h.retPct < 0 ? '▼' : '—');
+              const mx = Number.isFinite(h.maxRetPct) ? ` · 최고 ${fmtSigned(h.maxRetPct, '%')}` : '';
+              return `<div class="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11px] font-bold tabular" style="${tileStyle}">
+                <span class="truncate">${h.date.slice(5)} · <b>${h.name}</b> <span class="opacity-60">(${h.concept || ''}${mx})</span></span>
+                <span class="font-black shrink-0" style="color:${hc}">${ar} ${fmtSigned(h.retPct, '%')}</span>
+              </div>`;
+            }).join('')}
+          </div>`;
+        }
+        html += `</div>`;
       }
     } else {
       html += `<div class="p-3 rounded-2xl text-[11px] font-semibold opacity-70 leading-relaxed" style="${tileStyle}">
-        아직 장 마감 채점이 완료된 기록이 없습니다.<br>평일 09:16·18:20 자동 기록 → 다음 거래일 15:35 자동 채점 후 컨셉·출발 갭·장중 최고가 기준으로 누적됩니다.
+        아직 장 마감 채점이 완료된 기록이 없습니다.<br>평일 09:16·18:20 자동 기록 → 다음 거래일 15:35 자동 채점 후 갈래별 순위·승률·매매 타이밍이 자동으로 쌓입니다.
       </div>`;
     }
     html += `</div>`;
@@ -1768,6 +1866,17 @@ function renderPicksView() {
   });
   const bSt = document.getElementById('btn-refresh-stats');
   if (bSt) bSt.onclick = () => fetchOracleStats(true);
+  box.querySelectorAll('[data-stats-sort]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.statsSort = el.dataset.statsSort || 'winRate';
+      renderPicksView();
+    });
+  });
+  const bDet = document.getElementById('btn-toggle-stats-detail');
+  if (bDet) bDet.onclick = () => {
+    state.statsExpanded = !state.statsExpanded;
+    renderPicksView();
+  };
   box.querySelectorAll('[data-pick-open]').forEach(btn => {
     btn.addEventListener('click', () => {
       const code = btn.dataset.pickOpen;
