@@ -1,0 +1,43 @@
+name: Daily KR Swing Scoreboard (18:30 KST)
+
+on:
+  schedule:
+    - cron: '30 9 * * 1-5' # 평일 18:30 KST (기존 18:05 단타 picks.json과 25분 분리)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  swing-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run KR Swing Scoreboard Scanner
+        env:
+          ORACLE_RELAY_URL: ${{ secrets['ORACLE_RELAY_URL'] }}
+          ORACLE_RELAY_SECRET: ${{ secrets['ORACLE_RELAY_SECRET'] }}
+          SWING_OUT_PATH: swing.json
+          SWING_CONSENSUS_HIST_PATH: swing_consensus_hist.json
+          EVENTS_PATH: events.json
+        run: python3 scanner/scan_kr_swing.py
+
+      - name: Commit and push swing.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add swing.json swing_consensus_hist.json 2>/dev/null || true
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: update daily swing scoreboard ($(date -u +'%Y-%m-%d'))"
+            git pull --rebase origin main || true
+            git push
+          fi
