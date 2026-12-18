@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""
+지수 관측소 · 스윙/중장기(4~12주) 점수판 채점 엔진 (1+2단계 통합 모듈)
+
+- 1단계 (v1_price_flow, 100점 만점):
+  1) 추세 및 정배열 (30점): 20·60·120일선 정배열 + 현재가 이평선 상회
+  2) 시장 대비 상대강도 RS (25점): 20일·60일 수익률 vs KODEX 200
+  3) 신고가·매물대 위치 (15점): 52주 신고가 근접도 (-15% 이내 우대, 바닥권 소외주 감점)
+  4) 장기 수급 연속성 (20점): 최근 20거래일 외인·기관 누적 순매수 금액 & 순매수 일수 비율
+  5) 과열·리스크 필터 (10점 + 감점): KODEX 200 60일선 상회 상승장 보너스, 20일선 이격 과열 감점
+
+- 2단계 (v2_consensus, 100점 만점):
+  - 가격·수급 5개 항목을 75점 비중으로 스케일링 + 실적 컨센서스(영업이익·EPS 성장/상향/PER) 25점 합산
+  - 컨센서스 데이터가 없는 종목은 자동으로 v1_price_flow(100점) 적용
+"""
+
+import math
+from datetime import datetime, timezone, timedelta
+
+KST = timezone(timedelta(hours=9))
+
+
+def krx_tick(price: float) -> int:
+    if price < 2000:
+        return 1
+    if price < 5000:
+        return 5
+    if price < 20000:
+        return 10
+    if price < 50000:
+        return 50
+    if price < 200000:
+        return 100
+    if price < 500000:
+        return 500
+    return 1000
+
+
+def krx_round(price: float, mode: str = "nearest") -> int:
+    if price <= 0:
+        return 0
+    t = krx_tick(price)
+    if mode == "down":
+        return int(math.floor(price / t) * t)
+    if mode == "up":
+        return int(math.ceil(price / t) * t)
+    return int(round(price / t) * t)
+
+
+def sma(values, n: int):
+    if not values or len(values) < n or n <= 0:
+        return None
+    return sum(values[-n:]) / float(n)
+
+
+def pct_return(values, n: int):
+    if not values or len(values) <= n:
+        return None
+    base = values[-(n + 1)]
+    cur = values[-1]
+    if base <= 0:
+        return None
+    return ((cur / base) - 1.0) * 100.0
+
+
+def score_trend_ma(closes):
+    """1) 추세 및 정배열 (30점 만점)"""
+    cur = closes[-1]
+    ma20 = sma(closes, 20)
+    ma60 = sma(closes, 60)
+    ma120 = sma(closes, 120) if len(closes) >= 120 else sma(closes, len(closes))
+
+    pts = 0.0
+    # 현재가의 각 이평선 상회 여부 (최대 15점)
+    if ma20 and cur >= ma20:
+        pts += 5.0
+    if ma60 and cur >= ma60:
+        pts += 6.0
+    if ma120 and cur >= ma120:
+        pts += 4.0
+
+    # 20·60·120일 정배열 여부 (최대 12점)
+    aligned_full = bool(ma20 and ma60 and ma120 and ma20 > ma60 > ma120)
+    if aligned_full:
+        pts += 12.0
+    else:
+        if ma20 and ma60 and ma20 > ma60:
+            pts += 6.0
+        if ma60 and ma120 and ma60 > ma120:
+            pts += 4.0
+
+    # 60일선 기울기 (최근 10거래일 전 대비 상승 중이면 +3점)
+    ma60_prev = sma(closes[:-10], 60) if len(closes) >= 70 else None
+    if ma60 and ma60_prev and ma60 > ma60_prev:
+        pts += 3.0
+
+    above_ma60 = bool(ma60 and cur >= ma60)
+    dist_ma60_pct = round(((cur / ma60) - 1.0) * 100.0, 2) if ma60 and ma60 > 0 else 0.0
+    disp20_pct = round(((cur / ma20) - 1.0) * 100.0, 2) if ma20 and ma20 > 0 else 0.0
+
+    return {
+        "score": round(min(30.0, max(0.0, pts)), 1),
+        "max": 30,
+        "ma20": round(ma20, 1) if ma20 else None,
+        "ma60": round(ma60, 1) if ma60 else None,
+        "ma120": round(ma120, 1) if ma120 else None,
+        "aligned_full": aligned_full,
+        "above_ma60": above_ma60,
+        "dist_ma60_pct": dist_ma60_pct,
+        "disp20_pct": disp20_pct,
+    }
+
+
+def score_relative_strength(closes, bench_closes):
+    """2) 시장 대비 상대강도 RS (25점 만점): 최근 20일·60일 수익률 vs KODEX 200"""
+    s20 = pct_return(closes, 20)
+    s60 = pct_return(closes, 60)
+    b20 = pct_return(bench_closes, 20)
+    b60 = pct_return(bench_closes, 60)
+
+    rs20 = (s20 - b20) if (s20 is not None and b20 is not None) else 0.0
+    rs60 = (s60 - b60) if (s60 is not None and b60 is not None) else 0.0
+
+    # 20일 초과수익 (최대 12점): -10% -> 0점, 0% -> 6점, +12% 이상 -> 12점
+    p20 = max(0.0, min(12.0, 6.0 + rs20 * 0.50))
+    # 60일 초과수익 (최대 13점): -15% -> 0점, 0% -> 6.5점, +20% 이상 -> 13점
+    p60 = max(0.0, min(13.0, 6.5 + rs60 * 0.325))
+
+    return {
+        "score": round(min(25.0, max(0.0, p20 + p60)), 1),
+        "max": 25,
+        "rs20_pct": round(rs20, 2),
+        "rs60_pct": round(rs60, 2),
+        "ret20_pct": round(s20, 2) if s20 is not None else None,
+        "ret60_pct": round(s60, 2) if s60 is not None else None,
+    }
+
+
+def score_high_position(closes, highs):
+    """3) 신고가·매물대 위치 (15점 만점): 52주 신고가 근접도"""
+    cur = closes[-1]
+    win = highs[-252:] if len(highs) >= 252 else highs
+    hi52 = max(win) if win else cur
+    dd52_pct = ((cur / hi52) - 1.0) * 100.0 if hi52 > 0 else 0.0
+
+    if dd52_pct >= -5.0:
+        pts = 15.0
+    elif dd52_pct >= -10.0:
+        pts = 13.5
+    elif dd52_pct >= -15.0:
+        pts = 11.5
+    elif dd52_pct >= -22.0:
+        pts = 8.0
+    elif dd52_pct >= -30.0:
+        pts = 4.5
+    elif dd52_pct >= -40.0:
+        pts = 2.0
+    else:
+        pts = 0.0  # 바닥권 소외주
+
+    return {
+        "score": round(pts, 1),
+        "max": 15,
+        "hi52": int(round(hi52)),
+        "dd52_pct": round(dd52_pct, 2),
+    }
+
+
+def score_flow_continuity(flow_rows, cur_price: float, tr_eok: float):
+    """4) 장기 수급 연속성 (20점 만점): 최근 20거래일 외인·기관 누적 순매수 금액 & 순매수 일수 비율"""
+    rows = (flow_rows or [])[:20]
+    n_days = len(rows)
+    if n_days == 0:
+        return {
+            "score": 8.0,  # 수급 미수신 시 중립 하단 기본값
+            "max": 20,
+            "days": 0,
+            "net_eok": 0.0,
+            "pos_days": 0,
+            "pos_ratio_pct": 0.0,
+        }
+
+    net_qty = 0.0
+    pos_days = 0
+    both_days = 0
+    for r in rows:
+        fq = float(r.get("frgnQty") or 0.0)
+        oq = float(r.get("orgnQty") or 0.0)
+        tot_q = fq + oq
+        net_qty += tot_q
+        if tot_q > 0:
+            pos_days += 1
+        if fq > 0 and oq > 0:
+            both_days += 1
+
+    net_eok = (net_qty * cur_price) / 1e8 if cur_price > 0 else 0.0
+    pos_ratio = pos_days / float(n_days)
+
+    # 순매수 일수 비율 (최대 10점): 50% -> 5점, 75%+ -> 10점
+    day_pts = max(0.0, min(10.0, (pos_ratio - 0.25) / 0.50 * 10.0))
+
+    # 누적 순매수 금액 (최대 8점): 일평균 거래대금 대비 비율 + 절대금액 병행
+    base_tr = max(20.0, float(tr_eok or 20.0))
+    rel_net = net_eok / base_tr  # 20일 누적 순매수 / 1일 거래대금
+    if net_eok <= 0:
+        amt_pts = max(0.0, 2.0 + rel_net * 2.0)
+    else:
+        amt_pts = min(8.0, 2.5 + min(4.0, rel_net * 2.2) + min(1.5, math.log10(max(1.0, net_eok)) * 0.6))
+
+    # 쌍끌이 일수 보너스 (최대 2점)
+    both_pts = min(2.0, (both_days / float(n_days)) * 5.0)
+
+    return {
+        "score": round(min(20.0, max(0.0, day_pts + amt_pts + both_pts)), 1),
+        "max": 20,
+        "days": n_days,
+        "net_eok": round(net_eok, 1),
+        "pos_days": pos_days,
+        "pos_ratio_pct": round(pos_ratio * 100.0, 1),
+    }
+
+
+def score_regime_overheat(disp20_pct: float, bench_above_ma60: bool):
+    """5) 과열·리스크 필터 (10점 + 감점)"""
+    base = 10.0 if bench_above_ma60 else 2.0
+    penalty = 0.0
+    overheated = False
+
+    if disp20_pct > 25.0:
+        penalty = -15.0
+        overheated = True
+    elif disp20_pct > 18.0:
+        penalty = -10.0
+        overheated = True
+    elif disp20_pct > 15.0:
+        penalty = -6.0
+        overheated = True
+    elif disp20_pct > 12.0:
+        penalty = -2.0
+
+    return {
+        "score": round(base + penalty, 1),
+        "max": 10,
+        "bench_bull": bool(bench_above_ma60),
+        "penalty": penalty,
+        "overheated": overheated,
+    }
+
+
+def score_consensus_fundamental(consensus, prev_consensus=None):
+    """
+    2단계 실적 컨센서스 모듈 (25점 만점)
+    consensus 예시: {
+      "op_yoy_pct": 24.5,   # 영업이익 성장률(올해/내년 추정)
+      "eps_yoy_pct": 28.0,  # EPS 성장률
+      "fwd_per": 12.4,      # 선행 PER
+      "op_next": 45000,     # 차기년 예상 영업이익(억원)
+      "eps_next": 6200,     # 차기년 예상 EPS(원)
+    }
+    """
+    if not isinstance(consensus, dict):
+        return None
+
+    op_yoy = consensus.get("op_yoy_pct")
+    eps_yoy = consensus.get("eps_yoy_pct")
+    fwd_per = consensus.get("fwd_per")
+    if op_yoy is None and eps_yoy is None:
+        return None
+
+    pts = 0.0
+    # 1) 영업이익 성장 (최대 10점)
+    if op_yoy is not None:
+        if op_yoy >= 30.0:
+            pts += 10.0
+        elif op_yoy >= 15.0:
+            pts += 8.0
+        elif op_yoy >= 5.0:
+            pts += 5.5
+        elif op_yoy >= 0.0:
+            pts += 3.0
+        else:
+            pts += 0.5
+
+    # 2) EPS 성장 (최대 8점)
+    if eps_yoy is not None:
+        if eps_yoy >= 25.0:
+            pts += 8.0
+        elif eps_yoy >= 10.0:
+            pts += 6.0
+        elif eps_yoy >= 0.0:
+            pts += 3.5
+        else:
+            pts += 0.5
+    elif op_yoy is not None:
+        pts += min(6.0, max(1.0, pts * 0.6))
+
+    # 3) 밸류에이션(선행 PER) 적정성 (최대 4점)
+    if fwd_per is not None and fwd_per > 0:
+        if 4.0 <= fwd_per <= 18.0:
+            pts += 4.0
+        elif fwd_per <= 30.0:
+            pts += 2.5
+        elif fwd_per <= 50.0:
+            pts += 1.0
+    else:
+        pts += 2.0
+
+    # 4) 주간 컨센서스 리비전 보너스 (최대 3점, 전주 스냅샷 존재 시 자동 활성화)
+    rev_pct = None
+    if isinstance(prev_consensus, dict):
+        cur_op = consensus.get("op_next")
+        prv_op = prev_consensus.get("op_next")
+        if cur_op and prv_op and prv_op > 0:
+            rev_pct = ((cur_op / prv_op) - 1.0) * 100.0
+            if rev_pct >= 3.0:
+                pts += 3.0
+            elif rev_pct >= 0.5:
+                pts += 2.0
+            elif rev_pct >= -0.5:
+                pts += 1.0
+            else:
+                pts -= 1.5
+    else:
+        # 첫 주(스냅샷 축적 전)에는 성장 양호 시 중립 기본점 1.5점 부여
+        if (op_yoy or 0) > 0:
+            pts += 1.5
+
+    return {
+        "score": round(min(25.0, max(0.0, pts)), 1),
+        "max": 25,
+        "op_yoy_pct": round(op_yoy, 1) if op_yoy is not None else None,
+        "eps_yoy_pct": round(eps_yoy, 1) if eps_yoy is not None else None,
+        "fwd_per": round(fwd_per, 1) if fwd_per is not None else None,
+        "rev_pct": round(rev_pct, 2) if rev_pct is not None else None,
+    }
+
+
+def compute_swing_score(
+    code: str,
+    name: str,
+    sector: str,
+    rows,
+    bench_closes,
+    bench_above_ma60: bool,
+    flow_rows=None,
+    tr_eok: float = 0.0,
+    consensus=None,
+    prev_score=None,
+    prev_consensus=None,
+):
+    """종목 1건의 스윙/중장기 점수(0~100) + 상태 라벨 + 매수/손절 기준가 산출"""
+    if not rows or len(rows) < 60:
+        return None
+
+    closes = [float(r[4]) for r in rows]
+    highs = [float(r[2]) for r in rows]
+    cur = closes[-1]
+    prev_c = closes[-2] if len(closes) >= 2 else cur
+    day_pct = round(((cur / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+
+    t_res = score_trend_ma(closes)
+    rs_res = score_relative_strength(closes, bench_closes)
+    hi_res = score_high_position(closes, highs)
+    fl_res = score_flow_continuity(flow_rows, cur, tr_eok)
+    ov_res = score_regime_overheat(t_res["disp20_pct"], bench_above_ma60)
+    fn_res = score_consensus_fundamental(consensus, prev_consensus)
+
+    raw_pf = t_res["score"] + rs_res["score"] + hi_res["score"] + fl_res["score"] + ov_res["score"]
+    pf_clamped = max(0.0, min(100.0, raw_pf))
+
+    if fn_res is not None:
+        # 2단계 프로파일: 가격·수급 75% + 실적 컨센서스 25점
+        total = int(round(max(0.0, min(100.0, pf_clamped * 0.75 + fn_res["score"]))))
+        profile = "v2_consensus"
+    else:
+        total = int(round(pf_clamped))
+        profile = "v1_price_flow"
+
+    score_delta = (total - int(prev_score)) if prev_score is not None else None
+    sharp_drop = bool(score_delta is not None and score_delta <= -15)
+
+    # 상태 라벨 (색약 대응 기호+텍스트 병기)
+    if (not t_res["above_ma60"]) or sharp_drop:
+        status_code = "EXIT"
+        status_label = "▼ 추세 이탈"
+        exit_reason = "60일선 이탈" if not t_res["above_ma60"] else f"점수 급락({score_delta:+d}점)"
+    elif ov_res["overheated"] and total >= 55:
+        status_code = "OVERHEAT"
+        status_label = "▲ 과열 주의"
+        exit_reason = f"20일선 이격 {t_res['disp20_pct']:+.1f}%"
+    elif total >= 75 and t_res["above_ma60"]:
+        status_code = "BUY"
+        status_label = "★ 진입 고려"
+        exit_reason = ""
+    elif total >= 60 and t_res["above_ma60"]:
+        status_code = "HOLD"
+        status_label = "● 추세 유지"
+        exit_reason = ""
+    else:
+        status_code = "WATCH"
+        status_label = "○ 관망"
+        exit_reason = ""
+
+    # 20일선 눌림 추가매수 구간 & 60일선 이탈 기준가
+    ma20 = t_res["ma20"] or cur
+    ma60 = t_res["ma60"] or cur * 0.94
+    add_lo = krx_round(ma20 * 0.985, "down")
+    add_hi = krx_round(ma20 * 1.020, "up")
+    stop_ma60 = krx_round(ma60 * 0.990, "down")
+
+    return {
+        "code": code,
+        "name": name,
+        "sector": sector,
+        "price": int(round(cur)),
+        "pct": day_pct,
+        "tr_eok": int(round(tr_eok)),
+        "score": total,
+        "score_delta": score_delta,
+        "profile": profile,
+        "status": status_code,
+        "status_label": status_label,
+        "exit_reason": exit_reason,
+        "add_buy_lo": add_lo,
+        "add_buy_hi": add_hi,
+        "stop_ma60": stop_ma60,
+        "breakdown": {
+            "trend": t_res["score"],
+            "rs": rs_res["score"],
+            "high52": hi_res["score"],
+            "flow": fl_res["score"],
+            "regime": ov_res["score"],
+            "consensus": fn_res["score"] if fn_res else None,
+        },
+        "metrics": {
+            "ma20": t_res["ma20"],
+            "ma60": t_res["ma60"],
+            "ma120": t_res["ma120"],
+            "aligned_full": t_res["aligned_full"],
+            "above_ma60": t_res["above_ma60"],
+            "dist_ma60_pct": t_res["dist_ma60_pct"],
+            "disp20_pct": t_res["disp20_pct"],
+            "rs20_pct": rs_res["rs20_pct"],
+            "rs60_pct": rs_res["rs60_pct"],
+            "dd52_pct": hi_res["dd52_pct"],
+            "flow_days": fl_res["days"],
+            "flow_pos_days": fl_res["pos_days"],
+            "flow_net_eok": fl_res["net_eok"],
+            "op_yoy_pct": fn_res["op_yoy_pct"] if fn_res else None,
+            "eps_yoy_pct": fn_res["eps_yoy_pct"] if fn_res else None,
+            "fwd_per": fn_res["fwd_per"] if fn_res else None,
+            "rev_pct": fn_res["rev_pct"] if fn_res else None,
+        },
+    }
