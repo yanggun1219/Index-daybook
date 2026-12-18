@@ -1,0 +1,33 @@
+{
+  "updated_kst": "2026-12-18 21:15 KST",
+  "events": [
+    {
+      "id": "ces_2027",
+      "title": "CES 2027 (글로벌 AI·로봇·전장 전시)",
+      "category": "전시·컨퍼런스",
+      "event_date": "2027-01-06",
+      "date_note": "매년 1월 초 예정",
+      "summary": "AI 반도체·로봇·전장 신제품 공개 기대감 (보통 D-45~D-15 매집, 개막 직전 분할익절)",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        { "code": "005930", "name": "삼성전자" },
+        { "code": "009150", "name": "삼성전기" },
+        { "code": "277810", "name": "레인보우로보틱스" }
+      ]
+    },
+    {
+      "id": "sec_shareholder_2027",
+      "title": "삼성전자 주주환원책(배당·자사주) 발표 시즌",
+      "category": "주주환원",
+      "event_date": "2027-01-29",
+      "date_note": "4분기 확정실적 발표일 추정",
+      "summary": "연간 배당·자사주 소각 등 주주환원 정책 발표 전 수급 유입 여부 점검",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        { "code": "005930", "name": "삼성전자" }
+      ]
+    }
+  ]
+}
