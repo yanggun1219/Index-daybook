@@ -4444,19 +4444,20 @@ function renderSwingView() {
         <input id="swing-search-input" type="text" value="${escHoldHtml(state.swingSearch || '')}" placeholder="종목명 · 코드 · 업종 검색" class="w-full px-3.5 py-2 rounded-2xl text-xs font-bold outline-none" style="background:${c.card}; border:1px solid ${c.border}; color:${c.text};" />
       </div>`;
 
-      const filtered = items.filter(it => {
-        if (fKey !== 'ALL' && it.status !== fKey) return false;
-        if (qTxt) {
-          const hay = `${it.name} ${it.code} ${it.sector || ''}`.toLowerCase();
-          if (!hay.includes(qTxt)) return false;
+      const buildSwingCardsHtml = (qStr) => {
+        const qLow = (qStr || '').trim().toLowerCase();
+        const filtered = items.filter(it => {
+          if (fKey !== 'ALL' && it.status !== fKey) return false;
+          if (qLow) {
+            const hay = `${it.name} ${it.code} ${it.sector || ''}`.toLowerCase();
+            if (!hay.includes(qLow)) return false;
+          }
+          return true;
+        });
+        if (!filtered.length) {
+          return `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-60" style="${cardStyle}">해당 조건의 종목이 없습니다.</div>`;
         }
-        return true;
-      });
-
-      if (!filtered.length) {
-        html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-60" style="${cardStyle}">해당 조건의 종목이 없습니다.</div>`;
-      } else {
-        filtered.forEach((it, idx) => {
+        return filtered.map((it, idx) => {
           const isBuy = it.status === 'BUY';
           const isExit = it.status === 'EXIT';
           const isHot = it.status === 'OVERHEAT';
@@ -4479,8 +4480,7 @@ function renderSwingView() {
           if (bk.consensus !== null && bk.consensus !== undefined) {
             bars.push(['실적', bk.consensus, 25]);
           }
-
-          html += `<div class="rounded-[24px] p-4 space-y-2.5 tabular" style="${cardStyle}">
+          return `<div class="rounded-[24px] p-4 space-y-2.5 tabular" style="${cardStyle}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -4499,9 +4499,7 @@ function renderSwingView() {
                 <div class="text-[11px] font-extrabold mt-1" style="color:${pCol}">${Number(it.price || 0).toLocaleString()}원 (${pAr} ${fmtSigned(it.pct, '%')})</div>
               </div>
             </div>
-
             ${it.exit_reason ? `<div class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="background:${stBg}; color:${stFg};">경고 사유: ${escHoldHtml(it.exit_reason)}</div>` : ''}
-
             <div class="grid ${bars.length === 6 ? 'grid-cols-6' : 'grid-cols-5'} gap-1.5 text-center">
               ${bars.map(([lbl, val, mx]) => {
                 const v = Number(val || 0);
@@ -4515,7 +4513,6 @@ function renderSwingView() {
                 </div>`;
               }).join('')}
             </div>
-
             <div class="text-[10.5px] font-semibold opacity-75 flex flex-wrap gap-x-2.5 gap-y-0.5 leading-relaxed">
               <span>60일선 ${fmtSigned(mt.dist_ma60_pct, '%')}</span>
               <span>20일이격 ${fmtSigned(mt.disp20_pct, '%')}</span>
@@ -4525,7 +4522,6 @@ function renderSwingView() {
               ${mt.op_yoy_pct !== null && mt.op_yoy_pct !== undefined ? `<span>영업이익 ${fmtSigned(mt.op_yoy_pct, '%')}</span>` : ''}
               ${mt.fwd_per ? `<span>PER ${mt.fwd_per}배</span>` : ''}
             </div>
-
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div class="p-2 rounded-xl" style="${tileStyle}">
                 <div class="text-[9.5px] font-bold opacity-60">20일선 눌림 추가매수</div>
@@ -4536,13 +4532,14 @@ function renderSwingView() {
                 <div class="font-black mt-0.5" style="color:${c.down}">${Number(it.stop_ma60 || 0).toLocaleString()}원</div>
               </div>
             </div>
-
             <div class="flex justify-end">
               <button type="button" data-swing-open="${it.code}" data-swing-name="${escHoldHtml(it.name)}" class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="${tileStyle}">종목 관측으로 보기 →</button>
             </div>
           </div>`;
-        });
-      }
+        }).join('');
+      };
+      box._buildSwingCardsHtml = buildSwingCardsHtml;
+      html += `<div id="swing-cards-wrap" class="space-y-3">${buildSwingCardsHtml(qTxt)}</div>`;
     }
   } else {
     const aiEvents = Array.isArray(state.eventsData?.events) ? state.eventsData.events : [];
@@ -4649,14 +4646,39 @@ function renderSwingView() {
       renderSwingView();
     });
   });
+  const bindSwingOpenBtns = (rootEl) => {
+    (rootEl || box).querySelectorAll('[data-swing-open]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const code = btn.dataset.swingOpen;
+        const name = btn.dataset.swingName || code;
+        state.tab = 'STOCK';
+        state.lastDayTab = 'STOCK';
+        state.phaseOverride = null;
+        state.lastTickPrice = null;
+        state.stockDisplayNameHint = name;
+        state.stockQuery = code;
+        safeWrite('daybook_v8_stock', code);
+        const inp = document.getElementById('stock-search-input');
+        if (inp) inp.value = name;
+        scheduleLiveLoops();
+        fetchStockData(code, false);
+      });
+    });
+  };
   const sInp = document.getElementById('swing-search-input');
   if (sInp) {
-    sInp.addEventListener('input', () => {
+    let composing = false;
+    const applySwingFilter = () => {
       state.swingSearch = sInp.value || '';
-      renderSwingView();
-      const again = document.getElementById('swing-search-input');
-      if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-    });
+      const wrap = document.getElementById('swing-cards-wrap');
+      if (wrap && typeof box._buildSwingCardsHtml === 'function') {
+        wrap.innerHTML = box._buildSwingCardsHtml(state.swingSearch);
+        bindSwingOpenBtns(wrap);
+      }
+    };
+    sInp.addEventListener('compositionstart', () => { composing = true; });
+    sInp.addEventListener('compositionend', () => { composing = false; applySwingFilter(); });
+    sInp.addEventListener('input', () => { if (!composing) applySwingFilter(); });
   }
   const bTog = document.getElementById('btn-event-form-toggle');
   if (bTog) bTog.onclick = () => { state.eventFormOpen = !state.eventFormOpen; renderSwingView(); };
