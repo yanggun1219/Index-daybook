@@ -2,14 +2,16 @@
 """
 지수 관측소 · 주 1회 Gemini + 실시간 뉴스 RSS 기반 이벤트 레이더 자동 수집기
 - Google News KR RSS로 최신 한국 증시 이벤트 기사를 수집해 컨텍스트로 제공
-- 최신 Gemini 모델(gemini-4-hydrogen 등) 자동 순회 + Google Search 그라운딩 우선 시도,
-  무료 티어 등에서 검색 도구 제한 시 RSS 컨텍스트 기반 모드로 자동 폴백
+- 무료 티어 호환: 기본은 RSS 컨텍스트 + JSON 모드 + thinkingLevel=LOW로 5초 내 고속 응답
+  (유료 키에서 Google Search 그라운딩을 쓰려면 환경변수 USE_GEMINI_SEARCH=1 설정)
+- 최신 Gemini 모델(gemini-4-hydrogen 등) 자동 순회 + 503 일시 과부하 재시도
 - 사용자가 직접 등록한 manual 항목은 보존하고, AI 수집 항목에는 is_estimated=True 표기
 """
 
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,7 +20,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
-UA = "Mozilla/5.0 (compatible; IndexDaybookEventRadar/1.1)"
+UA = "Mozilla/5.0 (compatible; IndexDaybookEventRadar/1.2)"
 
 DEFAULT_MODELS = [
     "gemini-4-hydrogen",
@@ -31,7 +33,8 @@ RSS_QUERIES = [
     "한국 증시 주주환원 배당 자사주 소각 일정",
     "CES MWC GTC 국내 증시 수혜주 일정",
     "코스피 코스닥 대형 IPO 상장 예정",
-    "게임 신작 출시 쇼케이스 OR 바이오 학회 발표 한국",
+    "게임 신작 출시 쇼케이스 OR 엔터 컴백 투어 한국",
+    "바이오 학회 발표 임상 일정 한국 제약",
 ]
 
 
@@ -83,14 +86,28 @@ def extract_json_block(text: str):
     return None
 
 
-def _call_gemini(api_key: str, model: str, prompt: str, use_search: bool):
+def _call_gemini(
+    api_key: str,
+    model: str,
+    prompt: str,
+    use_search: bool = False,
+    use_thinking_low: bool = True,
+):
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={api_key}"
     )
+    gen_cfg = {}
+    if use_thinking_low:
+        gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+    if not use_search:
+        gen_cfg["responseMimeType"] = "application/json"
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
     }
+    if gen_cfg:
+        payload["generationConfig"] = gen_cfg
     if use_search:
         payload["tools"] = [{"google_search": {}}]
 
@@ -100,14 +117,18 @@ def _call_gemini(api_key: str, model: str, prompt: str, use_search: bool):
         headers={"Content-Type": "application/json", "User-Agent": UA},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urllib.request.urlopen(req, timeout=90) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
 
     cands = data.get("candidates") or []
     if not cands:
         return []
     parts = (cands[0].get("content") or {}).get("parts") or []
-    txt = "\n".join(str(p.get("text") or "") for p in parts)
+    txt = "\n".join(
+        str(p.get("text") or "")
+        for p in parts
+        if not p.get("thought")
+    )
     parsed = extract_json_block(txt)
     if isinstance(parsed, dict) and isinstance(parsed.get("events"), list):
         return parsed["events"]
@@ -118,14 +139,15 @@ def query_gemini_events(api_key: str, today_str: str, end_str: str, headlines: l
     news_block = ""
     if headlines:
         news_block = (
-            "\n\n[참고용 최신 한국 증시 뉴스 헤드라인]\n"
-            + "\n".join(headlines[:24])
+            "\n\n[최신 한국 증시 뉴스 헤드라인]\n"
+            + "\n".join(headlines[:28])
             + "\n"
         )
 
     prompt = (
-        f"오늘 날짜는 {today_str}입니다. 향후 90일({today_str} ~ {end_str}) 내에 예정된 "
-        "한국 주식시장 관련 주요 투자 이벤트 8~10건을 확인해 JSON 배열로만 반환하세요.\n"
+        f"오늘 날짜는 {today_str}입니다. 아래 최신 뉴스와 공개된 정기 일정을 바탕으로 "
+        f"향후 90일({today_str} ~ {end_str}) 내에 예정된 한국 주식시장 관련 주요 투자 이벤트 8~10건을 "
+        "JSON 배열로만 반환하세요.\n"
         "대상 카테고리: 주주환원(배당·자사주 소각), 글로벌 전시/컨퍼런스(CES·MWC·GTC 등), "
         "대형 IPO/상장, 게임 신작 출시/쇼케이스, 엔터 대형 컴백/투어, 바이오 주요 학회.\n"
         "각 항목은 반드시 아래 키만 가진 JSON 객체여야 합니다:\n"
@@ -139,34 +161,56 @@ def query_gemini_events(api_key: str, today_str: str, end_str: str, headlines: l
     )
 
     custom_model = os.environ.get("GEMINI_MODEL", "").strip()
+    use_search_env = os.environ.get("USE_GEMINI_SEARCH", "").strip() == "1"
     models = ([custom_model] if custom_model else []) + [
         m for m in DEFAULT_MODELS if m != custom_model
     ]
 
     last_err = None
     for model in models:
-        for use_search in (True, False):
-            mode_label = "search" if use_search else "rss-only"
-            try:
-                raw = _call_gemini(api_key, model, prompt, use_search=use_search)
-                if raw:
-                    print(f"[INFO] Gemini succeeded with model={model} mode={mode_label} raw_count={len(raw)}")
-                    return raw
-                print(f"[INFO] Empty/unparseable response from model={model} mode={mode_label}")
-            except urllib.error.HTTPError as e:
-                err_body = ""
+        attempts = [
+            (True, True),
+            (False, True),
+        ] if use_search_env else [
+            (False, True),
+        ]
+        for use_search, use_low in attempts:
+            mode_label = "search" if use_search else ("rss-low" if use_low else "rss-default")
+            for retry in range(2):
                 try:
-                    err_body = e.read().decode("utf-8", errors="replace").strip().replace("\n", " ")[:240]
-                except Exception:
-                    pass
-                last_err = f"HTTP {e.code} ({model}/{mode_label}): {err_body or e.reason}"
-                print(f"[WARN] {last_err}")
-                if e.code == 404:
-                    # 모델 자체가 없는 경우 search=False 재시도 없이 다음 모델로 이동
+                    raw = _call_gemini(
+                        api_key,
+                        model,
+                        prompt,
+                        use_search=use_search,
+                        use_thinking_low=use_low,
+                    )
+                    if raw:
+                        print(f"[INFO] Gemini succeeded with model={model} mode={mode_label} raw_count={len(raw)}")
+                        return raw
+                    print(f"[INFO] Empty/unparseable response from model={model} mode={mode_label}")
                     break
-            except Exception as e:
-                last_err = f"{model}/{mode_label}: {e}"
-                print(f"[WARN] Gemini call error {last_err}")
+                except urllib.error.HTTPError as e:
+                    err_body = ""
+                    try:
+                        err_body = e.read().decode("utf-8", errors="replace").strip().replace("\n", " ")[:240]
+                    except Exception:
+                        pass
+                    last_err = f"HTTP {e.code} ({model}/{mode_label}): {err_body or e.reason}"
+                    print(f"[WARN] {last_err}")
+                    if e.code == 400 and use_low and retry == 0:
+                        # thinkingConfig 미지원 모델인 경우 기본 설정으로 1회 재시도
+                        use_low = False
+                        mode_label = "rss-default"
+                        continue
+                    if e.code == 503 and retry == 0:
+                        time.sleep(5)
+                        continue
+                    break
+                except Exception as e:
+                    last_err = f"{model}/{mode_label}: {e}"
+                    print(f"[WARN] Gemini call error {last_err}")
+                    break
 
     if last_err:
         raise RuntimeError(last_err)
