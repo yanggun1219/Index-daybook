@@ -4682,12 +4682,12 @@ function renderSwingView() {
       seenEvIds.add(eid);
       combinedList.push({ ...ev, _pinned: false });
     });
-    const byCodeMap = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
+    const byCode = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
     const evHistMap = (state.swingData && state.swingData.event_history) ? state.swingData.event_history : {};
     const evSortMode = state.eventSortMode || 'SCORE';
     combinedList.forEach(ev => {
       const dd = calcDDay(ev.event_date);
-      const sts = (Array.isArray(ev.stocks) ? ev.stocks : []).map(s => byCodeMap[String(s.code)]);
+      const sts = (Array.isArray(ev.stocks) ? ev.stocks : []).map(s => byCode[String(s.code)]);
       ev._dDay = dd;
       ev._matched = sts;
       ev._evScoreObj = scoreEventCard(ev, dd, sts, evHistMap[String(ev.id)]);
