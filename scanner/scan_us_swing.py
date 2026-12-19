@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""
+지수 관측소 · 미국 스윙/중장기(4~12주) 점수판 배치 스캐너 (화~토 07:30 KST, 미국 장 마감 후)
+- Yahoo Finance v8 chart API(무료, 키 불필요)로 SPY 벤치마크 + 미국 대표 대형주 ~65종목 + events.json 미국 티커 스캔
+- 한국 스윙 점수판(100점)과 동일한 척도:
+  추세(30) + SPY 대비 RS(25) + 52주 신고가(15) + 20일 거래량 매집(20) + 시장/안정(10)
+- events.json에 연결된 미국 종목의 1년 전 동일 시기(D-30 -> D-3) 실제 수익률도 함께 계산
+- 결과: swing_us.json
+"""
+
+import json
+import os
+import re
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+# 미국 유동성·주도 섹터 핵심 유니버스 (티커, 표시명, 섹터)
+US_CORE_UNIVERSE = [
+    # 빅테크·AI·반도체
+    ("NVDA", "엔비디아", "AI·반도체"),
+    ("AAPL", "애플", "빅테크"),
+    ("MSFT", "마이크로소프트", "빅테크·AI"),
+    ("GOOGL", "알파벳", "빅테크·AI"),
+    ("AMZN", "아마존", "빅테크·클라우드"),
+    ("META", "메타", "빅테크·AI"),
+    ("AVGO", "브로드컴", "AI·반도체"),
+    ("TSM", "TSMC", "반도체"),
+    ("AMD", "AMD", "AI·반도체"),
+    ("QCOM", "퀄컴", "반도체·통신"),
+    ("MU", "마이크론", "메모리·HBM"),
+    ("ASML", "ASML", "반도체장비"),
+    ("AMAT", "어플라이드머티리얼즈", "반도체장비"),
+    ("LRCX", "램리서치", "반도체장비"),
+    ("KLAC", "KLA", "반도체장비"),
+    ("ARM", "ARM", "AI·반도체"),
+    ("ORCL", "오라클", "클라우드·AI"),
+    ("PLTR", "팔란티어", "AI·소프트웨어"),
+    ("CRWD", "크라우드스트라이크", "사이버보안"),
+    ("PANW", "팔로알토", "사이버보안"),
+    ("NOW", "서비스나우", "소프트웨어"),
+    ("CRM", "세일즈포스", "소프트웨어"),
+    ("APP", "앱러빈", "AI·광고"),
+    # 전력·데이터센터·에너지·로봇·EV
+    ("VRT", "버티브", "데이터센터·전력"),
+    ("GEV", "GE버노바", "전력인프라"),
+    ("ETN", "이튼", "전력인프라"),
+    ("CEG", "콘스텔레이션에너지", "원전·전력"),
+    ("VST", "비스트라", "전력·에너지"),
+    ("TSLA", "테슬라", "EV·로봇"),
+    ("ISRG", "인튜이티브서지컬", "의료로봇"),
+    ("XOM", "엑슨모빌", "에너지"),
+    # 바이오·제약·헬스케어
+    ("LLY", "일라이릴리", "바이오·비만"),
+    ("NVO", "노보노디스크", "바이오·비만"),
+    ("UNH", "유나이티드헬스", "헬스케어"),
+    ("JNJ", "존슨앤드존슨", "제약·헬스"),
+    ("ABBV", "애브비", "바이오·제약"),
+    ("MRK", "머크", "제약·항암"),
+    ("AMGN", "암젠", "바이오"),
+    ("VRTX", "버텍스", "바이오"),
+    ("REGN", "리제네론", "바이오"),
+    ("AZN", "아스트라제네카", "제약·항암"),
+    ("TMO", "써모피셔", "바이오장비"),
+    ("DHR", "다나허", "바이오장비"),
+    # 방산·우주항공
+    ("LMT", "록히드마틴", "방산·우주"),
+    ("RTX", "RTX", "방산·항공"),
+    ("NOC", "노스롭그루먼", "방산·우주"),
+    ("GD", "제너럴다이내믹스", "방산"),
+    ("GE", "GE에어로스페이스", "항공우주"),
+    ("RKLB", "로켓랩", "우주항공"),
+    # 금융·소비재·게임·미디어
+    ("JPM", "JP모건", "금융"),
+    ("GS", "골드만삭스", "금융"),
+    ("V", "비자", "결제·금융"),
+    ("MA", "마스터카드", "결제·금융"),
+    ("COST", "코스트코", "소비재"),
+    ("WMT", "월마트", "소비재"),
+    ("NFLX", "넷플릭스", "미디어"),
+    ("SPOT", "스포티파이", "미디어"),
+    ("TTWO", "테이크투", "게임"),
+    ("EA", "EA", "게임"),
+    ("UBER", "우버", "플랫폼"),
+    ("COIN", "코인베이스", "핀테크·가상자산"),
+    ("HOOD", "로빈후드", "핀테크"),
+]
+
+RECURRING_CATS = {"전시·컨퍼런스", "바이오·학회", "주주환원"}
+RECURRING_TITLE_RE = re.compile(
+    r"(CES|MWC|GTC|JP모건|ASCO|AACR|ESMO|결산|배당|주주환원|정기|컨퍼런스|박람회|전시|COMPUTEX|게임스컴|IFA|방산)",
+    re.IGNORECASE,
+)
+
+
+def sma(vals: list[float], n: int):
+    if len(vals) < n or n <= 0:
+        return None
+    return sum(vals[-n:]) / n
+
+
+def fetch_yahoo_daily_rows(ticker: str) -> list[tuple]:
+    """Yahoo Finance v8 chart API에서 최근 2년 일봉 [(YYYYMMDD, o, h, l, c, v), ...] 반환."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=2y&interval=1d&includeAdjustedClose=true"
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    res = ((data.get("chart") or {}).get("result") or [None])[0]
+    if not res:
+        return []
+    ts_list = res.get("timestamp") or []
+    quote = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+    opens = quote.get("open") or []
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    closes = quote.get("close") or []
+    vols = quote.get("volume") or []
+
+    rows = []
+    for i, ts in enumerate(ts_list):
+        c = closes[i] if i < len(closes) else None
+        if c is None or c <= 0:
+            continue
+        o = opens[i] if i < len(opens) and opens[i] is not None else c
+        h = highs[i] if i < len(highs) and highs[i] is not None else c
+        l = lows[i] if i < len(lows) and lows[i] is not None else c
+        v = vols[i] if i < len(vols) and vols[i] is not None else 0
+        dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y%m%d")
+        rows.append((dt, float(o), float(h), float(l), float(c), float(v)))
+    return rows
+
+
+def compute_us_swing_score(
+    ticker: str,
+    name: str,
+    sector: str,
+    rows: list[tuple],
+    bench_closes: list[float],
+    bench_above_ma60: bool,
+    prev_score: int | None = None,
+) -> dict | None:
+    if len(rows) < 65:
+        return None
+    closes = [r[4] for r in rows]
+    highs = [r[2] for r in rows]
+    vols = [r[5] for r in rows]
+
+    cur = closes[-1]
+    prev_c = closes[-2] if len(closes) >= 2 else cur
+    pct = round(((cur / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
+
+    ma20 = sma(closes, 20)
+    ma60 = sma(closes, 60)
+    ma120 = sma(closes, 120) if len(closes) >= 120 else None
+    ma60_prev10 = sma(closes[:-10], 60) if len(closes) >= 70 else ma60
+
+    above_ma60 = bool(ma60 and cur >= ma60)
+    dist_ma60 = round(((cur / ma60) - 1.0) * 100.0, 2) if ma60 else 0.0
+    disp20 = round(((cur / ma20) - 1.0) * 100.0, 2) if ma20 else 0.0
+
+    # 1) 추세 (30점)
+    trend_pts = 0.0
+    if ma20 and cur >= ma20:
+        trend_pts += 7.0
+    if above_ma60:
+        trend_pts += 8.0
+    if ma120 and cur >= ma120:
+        trend_pts += 5.0
+    if ma20 and ma60 and ma20 >= ma60:
+        trend_pts += 5.0
+    if ma60 and ma60_prev10 and ma60 > ma60_prev10:
+        trend_pts += 5.0
+
+    # 2) 상대강도 RS vs SPY (25점)
+    rs60 = 0.0
+    if len(closes) >= 61 and len(bench_closes) >= 61 and closes[-61] > 0 and bench_closes[-61] > 0:
+        s_ret = (cur / closes[-61] - 1.0) * 100.0
+        b_ret = (bench_closes[-1] / bench_closes[-61] - 1.0) * 100.0
+        rs60 = round(s_ret - b_ret, 2)
+    rs_pts = max(0.0, min(25.0, 12.5 + rs60 * 0.45))
+
+    # 3) 52주 신고가 근접 (15점)
+    win252 = highs[-252:] if len(highs) >= 252 else highs
+    hi52 = max(win252) if win252 else cur
+    dd52 = round(((cur / hi52) - 1.0) * 100.0, 2) if hi52 > 0 else 0.0
+    if dd52 >= -5.0:
+        hi_pts = 15.0
+    elif dd52 >= -15.0:
+        hi_pts = 15.0 - ((-5.0 - dd52) * 0.7)
+    elif dd52 >= -30.0:
+        hi_pts = max(0.0, 8.0 - ((-15.0 - dd52) * 0.45))
+    else:
+        hi_pts = 0.0
+
+    # 4) 20일 거래량 매집 (20점 — 미국 기관 수급 대체 지표: 상승일 거래량 / 하락일 거래량 비율)
+    up_vol, dn_vol = 0.0, 0.0
+    up_days = 0
+    for i in range(max(1, len(rows) - 20), len(rows)):
+        v = vols[i]
+        if closes[i] >= closes[i - 1]:
+            up_vol += v
+            up_days += 1
+        else:
+            dn_vol += v
+    vol_ratio = round(up_vol / dn_vol, 2) if dn_vol > 0 else (2.5 if up_vol > 0 else 1.0)
+    # ratio 1.0 -> 10점, 1.5 -> 16점, 2.0+ -> 20점, 0.5 -> 4점
+    flow_pts = max(0.0, min(20.0, 10.0 + (vol_ratio - 1.0) * 10.0))
+
+    # 5) 시장 레짐 & 과열 안정 (10점)
+    reg_pts = 6.0 if bench_above_ma60 else 2.0
+    if disp20 <= 6.0:
+        reg_pts += 4.0
+    elif disp20 <= 10.0:
+        reg_pts += 2.0
+    elif disp20 <= 14.0:
+        reg_pts += 0.0
+    else:
+        reg_pts = max(0.0, reg_pts - 4.0)
+
+    total = int(round(max(0.0, min(100.0, trend_pts + rs_pts + hi_pts + flow_pts + reg_pts))))
+    score_delta = (total - prev_score) if prev_score is not None else None
+
+    # 상태 판정 (국내와 동일 기준)
+    exit_reason = ""
+    if not above_ma60:
+        status, status_label = "EXIT", "▼ 추세 이탈"
+        exit_reason = f"60일선 하회 ({dist_ma60:+.1f}%)"
+    elif score_delta is not None and score_delta <= -15:
+        status, status_label = "EXIT", "▼ 추세 이탈"
+        exit_reason = f"점수 급락 ({score_delta}점)"
+    elif disp20 >= 15.0:
+        status, status_label = "OVERHEAT", "▲ 과열 주의"
+        exit_reason = f"20일선 이격 +{disp20:.1f}%"
+    elif total >= 75:
+        status, status_label = "BUY", "★ 진입 고려"
+    elif total >= 60:
+        status, status_label = "HOLD", "● 추세 유지"
+    else:
+        status, status_label = "HOLD", "● 추세 유지"
+
+    add_lo = round((ma20 or cur) * 0.985, 2)
+    add_hi = round((ma20 or cur) * 1.02, 2)
+    stop60 = round((ma60 or cur) * 0.99, 2)
+
+    return {
+        "code": ticker,
+        "name": name,
+        "market": "US",
+        "currency": "USD",
+        "sector": sector,
+        "profile": "v1_us_volume",
+        "price": round(cur, 2),
+        "pct": pct,
+        "score": total,
+        "score_delta": score_delta,
+        "status": status,
+        "status_label": status_label,
+        "exit_reason": exit_reason,
+        "add_buy_lo": add_lo,
+        "add_buy_hi": add_hi,
+        "stop_ma60": stop60,
+        "breakdown": {
+            "trend": round(trend_pts, 1),
+            "rs": round(rs_pts, 1),
+            "high52": round(hi_pts, 1),
+            "flow": round(flow_pts, 1),
+            "regime": round(reg_pts, 1),
+            "consensus": None,
+        },
+        "metrics": {
+            "above_ma60": above_ma60,
+            "dist_ma60_pct": dist_ma60,
+            "disp20_pct": disp20,
+            "dd52_pct": dd52,
+            "rs60_pct": rs60,
+            "vol_ratio_20d": vol_ratio,
+            "up_days_20d": up_days,
+        },
+    }
+
+
+def load_us_event_tickers(events_path: Path) -> dict[str, str]:
+    out = {}
+    if not events_path.is_file():
+        return out
+    try:
+        ed = json.loads(events_path.read_text(encoding="utf-8"))
+        for ev in (ed.get("events") or []):
+            for st in (ev.get("stocks") or []):
+                c = str(st.get("code") or "").strip().upper()
+                n = str(st.get("name") or c).strip()
+                if re.fullmatch(r"[A-Z][A-Z0-9.-]{0,5}", c):
+                    out[c] = n
+    except Exception:
+        pass
+    return out
+
+
+def _find_close_on_or_before(rows, target_yyyymmdd: str):
+    found = None
+    for r in rows:
+        if str(r[0]) <= target_yyyymmdd:
+            found = r[4]
+        else:
+            break
+    return found
+
+
+def compute_us_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
+    """events.json 각 이벤트에 연결된 미국 종목의 작년 동일 시기(D-30 -> D-3) 실제 수익률 계산."""
+    if not events_path.is_file():
+        return {}
+    try:
+        events = (json.loads(events_path.read_text(encoding="utf-8")).get("events") or [])
+    except Exception:
+        return {}
+
+    out = {}
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip()
+        dt_str = str(ev.get("event_date") or "").strip()
+        if not eid or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_str):
+            continue
+        try:
+            ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
+        except Exception:
+            continue
+        prev_ev_dt = ev_dt - timedelta(days=365)
+        start_ymd = (prev_ev_dt - timedelta(days=30)).strftime("%Y%m%d")
+        end_ymd = (prev_ev_dt - timedelta(days=3)).strftime("%Y%m%d")
+
+        cat = str(ev.get("category") or "")
+        title = str(ev.get("title") or "")
+        is_recurring = (cat in RECURRING_CATS) or bool(RECURRING_TITLE_RE.search(title))
+
+        rets = []
+        for st in (ev.get("stocks") or []):
+            code = str(st.get("code") or "").strip().upper()
+            rows = rows_by_code.get(code)
+            if not rows:
+                continue
+            c0 = _find_close_on_or_before(rows, start_ymd)
+            c1 = _find_close_on_or_before(rows, end_ymd)
+            if c0 and c1 and c0 > 0:
+                rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+
+        if rets:
+            out[eid] = {
+                "is_recurring": is_recurring,
+                "avg_ret_pct": round(sum(rets) / len(rets), 2),
+                "win_cnt": sum(1 for x in rets if x > 0),
+                "total_cnt": len(rets),
+                "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+            }
+    return out
+
+
+def main():
+    out_path = Path(os.environ.get("SWING_US_OUT_PATH", "swing_us.json"))
+    events_path = Path(os.environ.get("EVENTS_IN_PATH", "events.json"))
+
+    prev_scores = {}
+    if out_path.is_file():
+        try:
+            prev_data = json.loads(out_path.read_text(encoding="utf-8"))
+            for k, v in (prev_data.get("by_code") or {}).items():
+                if isinstance(v, dict) and v.get("score") is not None:
+                    prev_scores[k] = int(v["score"])
+        except Exception:
+            pass
+
+    print("[1/3] Fetching SPY benchmark from Yahoo Finance...")
+    bench_rows = fetch_yahoo_daily_rows("SPY")
+    if len(bench_rows) < 65:
+        print("[WARN] SPY benchmark rows insufficient — keeping existing swing_us.json")
+        return
+    bench_closes = [r[4] for r in bench_rows]
+    bench_cur = bench_closes[-1]
+    bench_ma60 = sma(bench_closes, 60)
+    bench_above_ma60 = bool(bench_ma60 and bench_cur >= bench_ma60)
+    bench_dist60 = round(((bench_cur / bench_ma60) - 1.0) * 100.0, 2) if bench_ma60 else 0.0
+
+    cand_map = {t: (t, nm, sec) for (t, nm, sec) in US_CORE_UNIVERSE}
+    for t, nm in load_us_event_tickers(events_path).items():
+        if t not in cand_map:
+            cand_map[t] = (t, nm, "미국")
+
+    candidates = list(cand_map.values())
+    print(f"[2/3] Scoring {len(candidates)} US swing candidates (SPY above 60MA: {bench_above_ma60})...")
+
+    def _work(tup):
+        tk, nm, sec = tup
+        try:
+            rows = fetch_yahoo_daily_rows(tk)
+            res = compute_us_swing_score(
+                ticker=tk,
+                name=nm,
+                sector=sec,
+                rows=rows,
+                bench_closes=bench_closes,
+                bench_above_ma60=bench_above_ma60,
+                prev_score=prev_scores.get(tk),
+            )
+            return res, rows
+        except Exception:
+            return None
+
+    scored = []
+    rows_by_code = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(_work, c) for c in candidates]
+        for f in as_completed(futs):
+            out = f.result()
+            if not out:
+                continue
+            res, rows = out
+            if res:
+                scored.append(res)
+                rows_by_code[res["code"]] = rows
+
+    if not scored:
+        print("[WARN] 0 US swing items scored — keeping existing swing_us.json")
+        return
+
+    scored.sort(key=lambda x: (x["score"], x["metrics"].get("rs60_pct") or 0), reverse=True)
+    by_code = {x["code"]: x for x in scored}
+    now_kst = datetime.now(KST)
+
+    payload = {
+        "market": "US",
+        "currency": "USD",
+        "scan_date": now_kst.strftime("%Y-%m-%d"),
+        "updated_kst": now_kst.strftime("%Y-%m-%d %H:%M KST"),
+        "market_regime": {
+            "benchmark": "SPY (S&P 500)",
+            "price": round(bench_cur, 2),
+            "ma60": round(bench_ma60, 2) if bench_ma60 else None,
+            "above_ma60": bench_above_ma60,
+            "dist_ma60_pct": bench_dist60,
+            "label": "★ 미국 상승장 (S&P500 60일선 상회)" if bench_above_ma60 else "▼ 미국 조정장 (S&P500 60일선 하회)",
+        },
+        "scanned_count": len(scored),
+        "items": scored[:40],
+        "by_code": by_code,
+        "event_history": compute_us_event_history_map(events_path, rows_by_code),
+    }
+
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[3/3] Saved {len(payload['items'])} top US swing items (total {len(scored)}) to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
