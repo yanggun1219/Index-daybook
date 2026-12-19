@@ -4475,7 +4475,7 @@ function renderSwingView() {
             ['RS', bk.rs, 25],
             ['신고가', bk.high52, 15],
             ['수급', bk.flow, 20],
-            ['과열', Math.max(0, bk.regime || 0), 10],
+            ['안정', Math.max(0, bk.regime || 0), 10],
           ];
           if (bk.consensus !== null && bk.consensus !== undefined) {
             bars.push(['실적', bk.consensus, 25]);
@@ -4552,6 +4552,7 @@ function renderSwingView() {
         <div>
           <div class="text-xs font-black">📅 이벤트 선취매 레이더</div>
           <div class="text-[10.5px] font-semibold opacity-65 mt-0.5">D-60~D-15 분할 매집 · D-7~D-0 재료 임박 익절 검토</div>
+          <div class="text-[10px] font-bold opacity-55 mt-0.5">★ 조건충족(60점↑·60일선↑) · ○ 기준미달 · ▲ 과열 · ▼ 이탈</div>
         </div>
         <button id="btn-event-form-toggle" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0" style="background:${d ? '#F8FAFC' : '#111827'}; color:${d ? '#0F172A' : '#FFFFFF'};">${state.eventFormOpen ? '닫기' : '+ 이벤트 추가'}</button>
       </div>
@@ -4621,9 +4622,40 @@ function renderSwingView() {
             ${stList.map(s => {
               const sw = byCode[String(s.code)];
               const nm = sw ? sw.name : (s.name || s.code);
-              const metaTxt = sw ? ` · ${sw.score}점 (이격 ${fmtSigned(sw.metrics?.disp20_pct, '%')})` : '';
-              return `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${tileStyle}">${escHoldHtml(nm)}${metaTxt} →</button>`;
-            }).join('')}
+              const disp = sw ? Number(sw.metrics?.disp20_pct || 0) : 0;
+              let tier = 4;
+              let icon = '';
+              let metaTxt = ' · 미집계';
+              let btnStyle = `${tileStyle} opacity:0.62;`;
+              if (sw) {
+                const isExit = sw.status === 'EXIT' || sw.metrics?.above_ma60 === false;
+                const isHot = sw.status === 'OVERHEAT' || disp >= 12.0;
+                const isQualified = !isExit && !isHot && Number(sw.score || 0) >= 60 && Boolean(sw.metrics?.above_ma60);
+                metaTxt = ` · ${sw.score}점 (이격 ${fmtSigned(disp, '%')})`;
+                if (isQualified) {
+                  tier = 0;
+                  icon = '★ ';
+                  btnStyle = d
+                    ? 'background:rgba(16,185,129,0.18); border:1.5px solid #34D399; color:#A7F3D0;'
+                    : 'background:#ECFDF5; border:1.5px solid #059669; color:#065F46;';
+                } else if (isHot) {
+                  tier = 1;
+                  icon = '▲ ';
+                  btnStyle = d
+                    ? 'background:rgba(245,158,11,0.14); border:1px solid #F59E0B; color:#FDE68A;'
+                    : 'background:#FFFBEB; border:1px solid #D97706; color:#92400E;';
+                } else if (isExit) {
+                  tier = 3;
+                  icon = '▼ ';
+                  btnStyle = `${tileStyle} border-color:${d ? 'rgba(248,113,113,0.45)' : 'rgba(220,38,38,0.35)'}; opacity:0.65;`;
+                } else {
+                  tier = 2;
+                  icon = '○ ';
+                  btnStyle = `${tileStyle} opacity:0.68;`;
+                }
+              }
+              return { tier, score: sw ? Number(sw.score || 0) : -1, html: `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${btnStyle}">${icon}${escHoldHtml(nm)}${metaTxt} →</button>` };
+            }).sort((a, b) => (a.tier - b.tier) || (b.score - a.score)).map(x => x.html).join('')}
           </div>
           ${isUser ? `<div class="flex justify-end"><button type="button" data-ev-del="${escHoldHtml(ev.id)}" class="text-[10.5px] font-bold opacity-60">삭제</button></div>` : ''}
         </div>`;
