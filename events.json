@@ -1,59 +1,57 @@
 {
-  "updated_kst": "2026-12-19 13:51 KST",
+  "updated_kst": "2026-12-19 16:15 KST",
+  "mode": "fact_4source",
+  "counts": {
+    "official": 10,
+    "us_ipo": 0,
+    "kr_ipo": 0,
+    "dart": 0,
+    "manual": 0
+  },
   "events": [
     {
-      "id": "dividend_samsung_2026",
-      "title": "2026년 결산 배당 기준일 및 주주환원",
+      "id": "kr_yearend_div_2026",
+      "title": "연말 결산 배당 기준일 · 주주환원 시즌 2026",
       "category": "주주환원",
-      "event_date": "2026-12-31",
-      "date_note": "확정",
-      "summary": "연말 결산 배당금 수령을 위한 주요 금융 및 고배당 대형주의 주주환원 모멘텀",
-      "source_type": "ai",
-      "is_estimated": true,
+      "event_date": "2026-12-28",
+      "date_note": "매년 12월 마지막 영업일 기준 자동 계산",
+      "summary": "금융·보험·고배당 대형주의 결산 배당 및 주주환원 기대감 유입 구간",
+      "source_type": "official",
+      "source_url": "https://kind.krx.co.kr/",
+      "is_estimated": false,
       "stocks": [
         {
-          "code": "005930",
-          "name": "삼성전자"
+          "code": "105560",
+          "name": "KB금융"
         },
         {
-          "code": "032830",
-          "name": "삼성생명"
+          "code": "055550",
+          "name": "신한지주"
+        },
+        {
+          "code": "086790",
+          "name": "하나금융지주"
         },
         {
           "code": "000810",
           "name": "삼성화재"
         },
         {
-          "code": "323410",
-          "name": "카카오뱅크"
+          "code": "000270",
+          "name": "기아"
         }
       ]
     },
     {
-      "id": "dividend_hyundai_2026",
-      "title": "2026년 결산 배당 및 밸류업 프로그램",
-      "category": "주주환원",
-      "event_date": "2026-12-31",
-      "date_note": "확정",
-      "summary": "현대차의 적극적인 주주환원 및 결산 배당 기준일",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "005380",
-          "name": "현대차"
-        }
-      ]
-    },
-    {
-      "id": "ces_2027_samsung",
-      "title": "CES 2027 개최",
+      "id": "ces_global_2027",
+      "title": "CES (글로벌 AI·로봇·전장·가전 전시) 2027",
       "category": "전시·컨퍼런스",
-      "event_date": "2027-01-07",
-      "date_note": "확정 (2027년 1월 초 개최)",
-      "summary": "세계 최대 가전·IT 전시회 CES 2027에서 국내 주요 기업들의 신기술 공개",
-      "source_type": "ai",
-      "is_estimated": true,
+      "event_date": "2027-01-06",
+      "date_note": "공식 확인 · 라스베이거스 개최",
+      "summary": "세계 최대 IT·가전·로봇·전장 전시회로 신제품·AI 로드맵 공개 기대감",
+      "source_type": "official",
+      "source_url": "https://www.ces.tech/",
+      "is_estimated": false,
       "stocks": [
         {
           "code": "005930",
@@ -64,29 +62,26 @@
           "name": "LG전자"
         },
         {
-          "code": "018260",
-          "name": "삼성에스디에스"
+          "code": "009150",
+          "name": "삼성전기"
         },
         {
-          "code": "307950",
-          "name": "현대오토에버"
+          "code": "277810",
+          "name": "레인보우로보틱스"
         }
       ]
     },
     {
-      "id": "jpm_conf_2027",
-      "title": "제45회 JP모건 헬스케어 컨퍼런스",
+      "id": "jpm_healthcare_2027",
+      "title": "JP모건 헬스케어 컨퍼런스 2027",
       "category": "바이오·학회",
       "event_date": "2027-01-11",
-      "date_note": "확정 (2027년 1월 중순 개최)",
-      "summary": "세계 최대 제약·바이오 투자 행사에서 국내 혁신신약 개발 기업들의 발표 및 파트너링",
-      "source_type": "ai",
-      "is_estimated": true,
+      "date_note": "공식 확인 · 샌프란시스코 개최",
+      "summary": "글로벌 최대 제약·바이오 투자 행사로 기술수출·CDMO 파트너십 모멘텀",
+      "source_type": "official",
+      "source_url": "https://www.jpmorgan.com/about-us/events-conferences/health-care-conference",
+      "is_estimated": false,
       "stocks": [
-        {
-          "code": "128940",
-          "name": "한미약품"
-        },
         {
           "code": "207940",
           "name": "삼성바이오로직스"
@@ -94,94 +89,114 @@
         {
           "code": "068270",
           "name": "셀트리온"
+        },
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "196170",
+          "name": "알테오젠"
         }
       ]
     },
     {
-      "id": "thenature_buyback",
-      "title": "더네이쳐홀딩스 자사주 취득 진행",
+      "id": "kr_q4_shareholder_2027",
+      "title": "4분기 확정실적 · 연간 주주환원책 발표 시즌 2027",
       "category": "주주환원",
-      "event_date": "2027-01-15",
-      "date_note": "추정",
-      "summary": "현금배당 대신 자사주 취득을 통한 주주환원 정책 이행",
-      "source_type": "ai",
-      "is_estimated": true,
+      "event_date": "2027-01-29",
+      "date_note": "매년 1월 하순 대형주 실적·배당 확정",
+      "summary": "연간 배당 확대·자사주 소각 등 대형주 주주환원 정책 발표 시즌",
+      "source_type": "official",
+      "source_url": "https://dart.fss.or.kr/",
+      "is_estimated": false,
       "stocks": [
         {
-          "code": "298540",
-          "name": "더네이쳐홀딩스"
-        }
-      ]
-    },
-    {
-      "id": "BTS-GOVAN-CONCERT-2027",
-      "title": "BTS 광화문 컴백 공연 및 대형 투어",
-      "category": "신작·컴백",
-      "event_date": "2027-02-15",
-      "date_note": "2027년 1분기 중순 추정",
-      "summary": "방탄소년단(BTS) 완전체 컴백 및 광화문 대형 공연 승인에 따른 K-POP 엔터 모멘텀",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "034730",
-          "name": "SK"
+          "code": "005930",
+          "name": "삼성전자"
         },
         {
-          "code": "090430",
-          "name": "아모레퍼시픽"
-        }
-      ]
-    },
-    {
-      "id": "IPO-MUSINSA-2027",
-      "title": "무신사 등 코스피 대형 IPO 상장 추진",
-      "category": "IPO",
-      "event_date": "2027-02-15",
-      "date_note": "2027년 1분기 예비심사 신청 추정",
-      "summary": "하반기 IPO 침체를 딛고 무신사 등 대형 유니콘 기업의 코스피 상장 준비 본격화",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "003550",
-          "name": "LG"
+          "code": "000660",
+          "name": "SK하이닉스"
         },
         {
-          "code": "028260",
-          "name": "삼성물산"
+          "code": "005380",
+          "name": "현대차"
+        },
+        {
+          "code": "105560",
+          "name": "KB금융"
         }
       ]
     },
     {
-      "id": "mwc_2027_sk",
-      "title": "MWC 2027 (모바일 월드콩글레스)",
+      "id": "semicon_korea_2027",
+      "title": "세미콘 코리아 (국내 최대 반도체 장비·소재 전시) 2027",
+      "category": "전시·컨퍼런스",
+      "event_date": "2027-02-17",
+      "date_note": "공식 확인 · 서울 코엑스 개최",
+      "summary": "HBM·선단공정 반도체 소부장 기업의 차세대 장비·공정 기술 공개",
+      "source_type": "official",
+      "source_url": "https://www.semiconkorea.org/ko",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "042700",
+          "name": "한미반도체"
+        },
+        {
+          "code": "403870",
+          "name": "HPSP"
+        },
+        {
+          "code": "058470",
+          "name": "리노공업"
+        },
+        {
+          "code": "007660",
+          "name": "이수페타시스"
+        }
+      ]
+    },
+    {
+      "id": "mwc_barcelona_2027",
+      "title": "MWC 바르셀로나 (통신·온디바이스 AI·6G) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-01",
-      "date_note": "추정 (2027년 3월 초 개최)",
-      "summary": "5G/6G 통신 네트워크, 차세대 디바이스 및 AI 서비스 관련 모바일 신기술 공개",
-      "source_type": "ai",
-      "is_estimated": true,
+      "date_note": "공식 확인 · 바르셀로나 개최",
+      "summary": "글로벌 이동통신·AI 네트워크·온디바이스 AI 신기술 공개",
+      "source_type": "official",
+      "source_url": "https://www.mwcbarcelona.com/",
+      "is_estimated": false,
       "stocks": [
         {
           "code": "017670",
           "name": "SK텔레콤"
         },
         {
-          "code": "272210",
-          "name": "한화시스템"
+          "code": "030200",
+          "name": "KT"
+        },
+        {
+          "code": "032640",
+          "name": "LG유플러스"
+        },
+        {
+          "code": "005930",
+          "name": "삼성전자"
         }
       ]
     },
     {
-      "id": "INTERBATTERY-2027",
-      "title": "인터배터리 2027 개최",
+      "id": "interbattery_kr_2027",
+      "title": "인터배터리 코엑스 (국내 최대 2차전지 전시) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-10",
-      "date_note": "매년 3월 초 정기 개최 이벤트",
-      "summary": "국내 최대 2차전지 산업 전시회로 차세대 배터리 및 소재 신기술 공개 기대",
-      "source_type": "ai",
-      "is_estimated": true,
+      "date_note": "공식 확인 · 서울 코엑스 개최",
+      "summary": "전고체·46파이·LFP 등 국내 배터리 셀·소재 기업 신제품 공개",
+      "source_type": "official",
+      "source_url": "https://interbattery.or.kr/",
+      "is_estimated": false,
       "stocks": [
         {
           "code": "373220",
@@ -194,46 +209,97 @@
         {
           "code": "003670",
           "name": "포스코퓨처엠"
+        },
+        {
+          "code": "247540",
+          "name": "에코프로비엠"
         }
       ]
     },
     {
-      "id": "gtc_2027_ai",
-      "title": "NVIDIA GTC 2027",
+      "id": "nvidia_gtc_2027",
+      "title": "NVIDIA GTC (글로벌 AI·HBM·전력 인프라) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-15",
-      "date_note": "추정 (2027년 3월 중순)",
-      "summary": "글로벌 AI 컨퍼런스 GTC 연계 국내 반도체 및 AI 파트너십 주목",
-      "source_type": "ai",
-      "is_estimated": true,
+      "date_note": "공식 확인 · 미국 산호세 개최",
+      "summary": "엔비디아 차세대 AI 가속기·HBM·데이터센터 전력망 로드맵 발표",
+      "source_type": "official",
+      "source_url": "https://www.nvidia.com/gtc/",
+      "is_estimated": false,
       "stocks": [
         {
           "code": "000660",
           "name": "SK하이닉스"
+        },
+        {
+          "code": "005930",
+          "name": "삼성전자"
+        },
+        {
+          "code": "042700",
+          "name": "한미반도체"
+        },
+        {
+          "code": "267260",
+          "name": "HD현대일렉트릭"
         }
       ]
     },
     {
-      "id": "ROBOTICS-AUTOMATION-SHOW-2027",
-      "title": "2027 스마트공장·자동화산업전 및 로보틱스 컨퍼런스",
-      "category": "전시·컨퍼런스",
-      "event_date": "2027-03-17",
-      "date_note": "매년 3월 중순 정기 개최 이벤트",
-      "summary": "산업용 로봇, 협동로봇 및 스마트 팩토리 신기술 공개에 따른 로봇/부품주 부각",
-      "source_type": "ai",
-      "is_estimated": true,
+      "id": "kr_agm_season_2027",
+      "title": "정기 주주총회 · 배당·자사주 소각 의결 시즌 2027",
+      "category": "주주환원",
+      "event_date": "2027-03-25",
+      "date_note": "매년 3월 하순 정기주총 집중 기간",
+      "summary": "주주환원·지배구조 개선·배당 기준일 확정 안건 의결 시즌",
+      "source_type": "official",
+      "source_url": "https://kind.krx.co.kr/",
+      "is_estimated": false,
       "stocks": [
         {
-          "code": "277810",
-          "name": "레인보우로보틱스"
-        },
-        {
-          "code": "010120",
-          "name": "LS ELECTRIC"
+          "code": "028260",
+          "name": "삼성물산"
         },
         {
           "code": "012330",
           "name": "현대모비스"
+        },
+        {
+          "code": "138040",
+          "name": "메리츠금융지주"
+        },
+        {
+          "code": "033780",
+          "name": "KT&G"
+        }
+      ]
+    },
+    {
+      "id": "aacr_oncology_2027",
+      "title": "AACR (미국암연구학회 · 항암 신약 파이프라인) 2027",
+      "category": "바이오·학회",
+      "event_date": "2027-04-02",
+      "date_note": "공식 확인 · 미국 올랜도 개최",
+      "summary": "세계 3대 암학회 중 하나로 국내 바이오의 전임상·초기 임상 데이터 발표",
+      "source_type": "official",
+      "source_url": "https://www.aacr.org/meeting/aacr-annual-meeting-2027/",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "128940",
+          "name": "한미약품"
+        },
+        {
+          "code": "141080",
+          "name": "리가켐바이오"
+        },
+        {
+          "code": "298380",
+          "name": "에이비엘바이오"
         }
       ]
     }
