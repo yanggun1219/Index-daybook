@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "last_synced_kst": "2026-12-19 16:00 KST",
   "events": [
     {
@@ -67,6 +67,21 @@
         {
           "code": "277810",
           "name": "레인보우로보틱스"
+        },
+        {
+          "code": "NVDA",
+          "name": "엔비디아",
+          "market": "US"
+        },
+        {
+          "code": "AMD",
+          "name": "AMD",
+          "market": "US"
+        },
+        {
+          "code": "QCOM",
+          "name": "퀄컴",
+          "market": "US"
         }
       ]
     },
@@ -98,6 +113,21 @@
         {
           "code": "196170",
           "name": "알테오젠"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "AMGN",
+          "name": "암젠",
+          "market": "US"
+        },
+        {
+          "code": "VRTX",
+          "name": "버텍스",
+          "market": "US"
         }
       ]
     },
@@ -191,6 +221,16 @@
         {
           "code": "005930",
           "name": "삼성전자"
+        },
+        {
+          "code": "QCOM",
+          "name": "퀄컴",
+          "market": "US"
+        },
+        {
+          "code": "AVGO",
+          "name": "브로드컴",
+          "market": "US"
         }
       ]
     },
@@ -253,6 +293,21 @@
         {
           "code": "267260",
           "name": "HD현대일렉트릭"
+        },
+        {
+          "code": "NVDA",
+          "name": "엔비디아",
+          "market": "US"
+        },
+        {
+          "code": "AVGO",
+          "name": "브로드컴",
+          "market": "US"
+        },
+        {
+          "code": "VRT",
+          "name": "버티브",
+          "market": "US"
         }
       ]
     },
@@ -315,6 +370,21 @@
         {
           "code": "298380",
           "name": "에이비엘바이오"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "MRK",
+          "name": "머크",
+          "market": "US"
+        },
+        {
+          "code": "REGN",
+          "name": "리제네론",
+          "market": "US"
         }
       ]
     },
@@ -346,6 +416,21 @@
         {
           "code": "353200",
           "name": "대덕전자"
+        },
+        {
+          "code": "NVDA",
+          "name": "엔비디아",
+          "market": "US"
+        },
+        {
+          "code": "AMD",
+          "name": "AMD",
+          "market": "US"
+        },
+        {
+          "code": "TSM",
+          "name": "TSMC",
+          "market": "US"
         }
       ]
     },
@@ -377,6 +462,21 @@
         {
           "code": "028300",
           "name": "HLB"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "MRK",
+          "name": "머크",
+          "market": "US"
+        },
+        {
+          "code": "AZN",
+          "name": "아스트라제네카",
+          "market": "US"
         }
       ]
     },
@@ -408,6 +508,21 @@
         {
           "code": "237690",
           "name": "에스티팜"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "TMO",
+          "name": "써모피셔",
+          "market": "US"
+        },
+        {
+          "code": "DHR",
+          "name": "다나허",
+          "market": "US"
         }
       ]
     },
@@ -439,6 +554,21 @@
         {
           "code": "462870",
           "name": "시프트업"
+        },
+        {
+          "code": "TTWO",
+          "name": "테이크투",
+          "market": "US"
+        },
+        {
+          "code": "EA",
+          "name": "EA",
+          "market": "US"
+        },
+        {
+          "code": "MSFT",
+          "name": "마이크로소프트",
+          "market": "US"
         }
       ]
     },
@@ -470,6 +600,16 @@
         {
           "code": "009150",
           "name": "삼성전기"
+        },
+        {
+          "code": "AAPL",
+          "name": "애플",
+          "market": "US"
+        },
+        {
+          "code": "AVGO",
+          "name": "브로드컴",
+          "market": "US"
         }
       ]
     },
@@ -501,6 +641,21 @@
         {
           "code": "128940",
           "name": "한미약품"
+        },
+        {
+          "code": "AZN",
+          "name": "아스트라제네카",
+          "market": "US"
+        },
+        {
+          "code": "MRK",
+          "name": "머크",
+          "market": "US"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
         }
       ]
     },
@@ -532,6 +687,21 @@
         {
           "code": "047810",
           "name": "한국항공우주"
+        },
+        {
+          "code": "LMT",
+          "name": "록히드마틴",
+          "market": "US"
+        },
+        {
+          "code": "RTX",
+          "name": "RTX",
+          "market": "US"
+        },
+        {
+          "code": "RKLB",
+          "name": "로켓랩",
+          "market": "US"
         }
       ]
     },
