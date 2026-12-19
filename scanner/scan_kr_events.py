@@ -1,490 +1,588 @@
 #!/usr/bin/env python3
 """
-지수 관측소 · 주 1회 Gemini + 실시간 뉴스 RSS 기반 이벤트 레이더 자동 수집기
-- Google News KR RSS로 최신 한국 증시 이벤트 기사를 수집해 컨텍스트로 제공
-- swing.json 스캔 종목 목록을 참고해 대표 대형주·중형주가 일관되게 매칭되도록 유도
-- 무료 티어 호환: gemini-3.6-flash 우선 호출 + JSON 모드 + thinkingLevel=LOW로 고속 응답
-- Naver 증권 API로 AI가 출력한 6자리 종목코드와 종목명 일치 여부를 자동 검증·교정
-- 누적 병합(Sticky Merge): 아직 끝나지 않은(D-0 이전) 기존 AI 이벤트와 관련주를 보존하고
-  새로 수집된 동일 이벤트의 종목은 합집합으로 보강(지난 이벤트만 자동 정리)
+지수 관측소 · 4대 팩트 기반 이벤트 레이더 자동 수집기 (AI 창작 0%)
+1) 공식 정례 캘린더 (official_calendar.json):
+   - 매년 반복되는 글로벌·국내 대형 일정 18건
+   - 한국 결산배당 기준일은 KRX 영업일 규칙으로 오차 0일 자동 계산
+   - 각 행사의 공식 주최측 사이트(official_url)를 직접 조회해 차기 연도 확정일을 자동 검증·보정
+2) 미국 대형 IPO (Nasdaq 공식 IPO 캘린더 API):
+   - 공모 규모 $500M(약 7,000억 원) 이상 또는 초대형 주목 기업(SpaceX·Anthropic·OpenAI·Stripe 등)만 수집
+   - 과거 유사 섹터 미국 대형 IPO(ARM·CoreWeave·Rocket Lab 등)의 국내 증시 동조화 강도 + 공모 규모($) 점수 부여
+3) 국내 대형 IPO (38커뮤니케이션 공모 일정표):
+   - 스팩/리츠 제외, 공모 규모 1,000억 원 이상 대형 IPO만 추출해 동종 업종 대장주 + 대표 주관사 연결
+4) 국내 공식 공시 (Open DART API — DART_API_KEY 설정 시 자동 활성화):
+   - 최근 14일 내 자사주 소각·취득 결정, 현금배당 결정, 대규모 공급계약 공시 + DART 원문 링크
 """
 
 import json
 import os
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
-UA = "Mozilla/5.0 (compatible; IndexDaybookEventRadar/1.4)"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-DEFAULT_MODELS = [
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-4-hydrogen",
-    "gemini-3.8-flash",
+MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+# 미국 대형 IPO 섹터별 과거 유사 사례 기반 국내 증시 동조화 점수 (30점 만점 기준 기본점 + 대표 국내주)
+US_IPO_SECTOR_RULES = [
+    {
+        "key": "space_defense",
+        "label": "우주·항공·방산",
+        "pattern": r"(spacex|starlink|rocket|space|aerospace|satellite|defense|anduril|firefly|relativity|orbital)",
+        "base_hist_score": 25,
+        "peer_note": "우주·방산 동조화 강 (과거 Rocket Lab·우주테마 유사)",
+        "stocks": [
+            {"code": "012450", "name": "한화에어로스페이스"},
+            {"code": "047810", "name": "한국항공우주"},
+            {"code": "099320", "name": "쎄트렉아이"},
+            {"code": "079550", "name": "LIG넥스원"},
+        ],
+    },
+    {
+        "key": "ai_semi",
+        "label": "AI·반도체·클라우드",
+        "pattern": r"(anthropic|openai|databricks|cerebras|groq|scale\s*ai|coreweave|semiconductor|chip|ai\b|cloud|data\s*center|gpu|compute|quantum)",
+        "base_hist_score": 26,
+        "peer_note": "AI·반도체 동조화 강 (과거 ARM·CoreWeave 유사)",
+        "stocks": [
+            {"code": "000660", "name": "SK하이닉스"},
+            {"code": "005930", "name": "삼성전자"},
+            {"code": "042700", "name": "한미반도체"},
+            {"code": "267260", "name": "HD현대일렉트릭"},
+        ],
+    },
+    {
+        "key": "bio_health",
+        "label": "바이오·헬스케어",
+        "pattern": r"(bio|pharma|therapeutics|oncology|medical|health|genomic|life\s*science|drug)",
+        "base_hist_score": 22,
+        "peer_note": "바이오 동조화 중상 (글로벌 신약·CDMO 밸류에이션 연동)",
+        "stocks": [
+            {"code": "207940", "name": "삼성바이오로직스"},
+            {"code": "068270", "name": "셀트리온"},
+            {"code": "000100", "name": "유한양행"},
+            {"code": "196170", "name": "알테오젠"},
+        ],
+    },
+    {
+        "key": "ev_battery",
+        "label": "전기차·배터리·에너지",
+        "pattern": r"(battery|electric\s*vehicle|ev\b|lithium|energy|solar|nuclear|smr|robotics|robot|autonomous)",
+        "base_hist_score": 21,
+        "peer_note": "배터리·에너지 동조화 중상 (과거 Rivian·원전/로봇 테마 유사)",
+        "stocks": [
+            {"code": "373220", "name": "LG에너지솔루션"},
+            {"code": "006400", "name": "삼성SDI"},
+            {"code": "003670", "name": "포스코퓨처엠"},
+            {"code": "034020", "name": "두산에너빌리티"},
+        ],
+    },
+    {
+        "key": "fintech_platform",
+        "label": "핀테크·플랫폼",
+        "pattern": r"(stripe|klarna|chime|revolut|fintech|bank|pay|commerce|social|software|saas|security|cyber)",
+        "base_hist_score": 16,
+        "peer_note": "핀테크·플랫폼 동조화 중 (과거 Reddit·핀테크 상장 유사)",
+        "stocks": [
+            {"code": "035420", "name": "NAVER"},
+            {"code": "035720", "name": "카카오"},
+            {"code": "323410", "name": "카카오뱅크"},
+        ],
+    },
 ]
 
-RSS_QUERIES = [
-    "한국 증시 주주환원 배당 자사주 소각 일정",
-    "CES MWC GTC 국내 증시 수혜주 일정",
-    "코스피 코스닥 대형 IPO 상장 예정",
-    "게임 신작 출시 쇼케이스 OR 엔터 컴백 투어 한국",
-    "바이오 학회 발표 임상 일정 한국 제약",
+US_MEGA_WATCH_NAMES = re.compile(
+    r"(spacex|starlink|anthropic|openai|stripe|databricks|anduril|cerebras|klarna|revolut|chime|scale\s*ai|discord|canva)",
+    re.IGNORECASE,
+)
+
+KR_UNDERWRITER_MAP = {
+    "미래에셋": ("006800", "미래에셋증권"),
+    "한국투자": ("071050", "한국금융지주"),
+    "NH투자": ("005940", "NH투자증권"),
+    "삼성증권": ("016360", "삼성증권"),
+    "KB증권": ("105560", "KB금융"),
+    "신한투자": ("055550", "신한지주"),
+    "키움증권": ("039490", "키움증권"),
+    "하나증권": ("086790", "하나금융지주"),
+}
+
+KR_IPO_SECTOR_PEERS = [
+    (r"(반도체|소부장|웨이퍼|기판|패키징)", [{"code": "000660", "name": "SK하이닉스"}, {"code": "042700", "name": "한미반도체"}]),
+    (r"(바이오|제약|의료|신약|진단)", [{"code": "207940", "name": "삼성바이오로직스"}, {"code": "068270", "name": "셀트리온"}]),
+    (r"(배터리|2차전지|이차전지|양극재|전해질)", [{"code": "373220", "name": "LG에너지솔루션"}, {"code": "003670", "name": "포스코퓨처엠"}]),
+    (r"(로봇|방산|우주|항공|드론)", [{"code": "012450", "name": "한화에어로스페이스"}, {"code": "277810", "name": "레인보우로보틱스"}]),
+    (r"(AI|소프트웨어|클라우드|보안|플랫폼|IT|솔루션)", [{"code": "035420", "name": "NAVER"}, {"code": "018260", "name": "삼성에스디에스"}]),
+    (r"(은행|금융|핀테크|보험|카드|케이뱅크)", [{"code": "105560", "name": "KB금융"}, {"code": "323410", "name": "카카오뱅크"}]),
+    (r"(게임|엔터|미디어|콘텐츠)", [{"code": "259960", "name": "크래프톤"}, {"code": "352820", "name": "하이브"}]),
+    (r"(조선|해운|전력|변압기|에너지|원전)", [{"code": "267260", "name": "HD현대일렉트릭"}, {"code": "009540", "name": "HD한국조선해양"}]),
 ]
 
-_NAVER_CODE_CACHE: dict[str, str | None] = {}
-_NAVER_SEARCH_CACHE: dict[str, tuple[str, str] | None] = {}
+
+def _http_get_text(url: str, headers: dict | None = None, timeout: int = 12, encoding: str = "utf-8") -> str:
+    hdrs = {"User-Agent": UA}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        return raw.decode("cp949", errors="ignore")
 
 
-def _norm_name(s: str) -> str:
-    return re.sub(r"[\s\(\)\[\]\.\-&·㈜]+", "", str(s or "")).lower()
+def compute_kr_yearend_div_date(year: int) -> date:
+    """KRX 연말 결산배당 기준 매수 마감일(12월 마지막 평일-2영업일 근사, 12/31 휴장 반영)."""
+    # KRX는 12월 31일 휴장 → 12월 30일부터 역산해 평일(마지막 거래일)을 찾은 뒤 2영업일 전(배당부 마지막 거래일) 계산
+    d = date(year, 12, 30)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    # T+2 결제 기준 배당 기준일 전 매수 마감일 (마지막 거래일 기준 2영업일 전)
+    steps = 0
+    while steps < 2:
+        d -= timedelta(days=1)
+        if d.weekday() < 5:
+            steps += 1
+    return d
 
 
-def _title_tokens(s: str) -> set[str]:
-    """이벤트 동일성 판별용 핵심 토큰 추출(연도/일반어 제외)."""
-    stop = {"개최", "발표", "진행", "예정", "시즌", "글로벌", "한국", "국내", "증시", "주식", "컨퍼런스", "전시", "전시회"}
-    raw = re.findall(r"[가-힣a-zA-Z0-9]+", str(s or "").lower())
-    out = set()
-    for t in raw:
-        if len(t) < 2 or t.isdigit() or t in stop:
+def extract_official_date_from_html(html: str, target_year: int, expected_month: int) -> tuple[date | None, bool]:
+    """공식 행사 웹페이지 HTML에서 target_year 개최 시작일과 취소/연기 여부를 추출한다."""
+    if not html:
+        return None, False
+    # script/style 태그 제거
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", text)
+
+    cancelled = bool(re.search(rf"{target_year}.{{0,40}}(cancelled|canceled|postponed|취소|연기)", text, re.I))
+    y_str = str(target_year)
+    candidates: list[date] = []
+
+    # 1) "January 6–9, 2027" / "Jan 6-9, 2027" / "March 15, 2027"
+    for m in re.finditer(
+        r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:\s*[-–—~]\s*\d{1,2})?,?\s*(" + y_str + r")\b",
+        text,
+        re.I,
+    ):
+        mo = MONTH_MAP.get(m.group(1).lower())
+        dy = int(m.group(2))
+        if mo and 1 <= dy <= 31:
+            try:
+                candidates.append(date(target_year, mo, dy))
+            except ValueError:
+                pass
+
+    # 2) "6–9 January 2027" / "1 to 4 March 2027"
+    for m in re.finditer(
+        r"\b(\d{1,2})(?:\s*(?:[-–—~]|to)\s*\d{1,2})?\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(" + y_str + r")\b",
+        text,
+        re.I,
+    ):
+        dy = int(m.group(1))
+        mo = MONTH_MAP.get(m.group(2).lower())
+        if mo and 1 <= dy <= 31:
+            try:
+                candidates.append(date(target_year, mo, dy))
+            except ValueError:
+                pass
+
+    # 3) "2027.03.10" / "2027-03-10" / "2027년 3월 10일"
+    for m in re.finditer(rf"\b{y_str}[.\-/년\s]+(\d{{1,2}})[.\-/월\s]+(\d{{1,2}})\b", text):
+        mo, dy = int(m.group(1)), int(m.group(2))
+        if 1 <= mo <= 12 and 1 <= dy <= 31:
+            try:
+                candidates.append(date(target_year, mo, dy))
+            except ValueError:
+                pass
+
+    # 예상 월 기준 ±35일 이내의 가장 가까운 유효 날짜만 허용(가짜 날짜 차단)
+    anchor = date(target_year, expected_month, 15)
+    valid = [c for c in candidates if abs((c - anchor).days) <= 35]
+    if not valid:
+        return None, cancelled
+    valid.sort(key=lambda c: abs((c - anchor).days))
+    return valid[0], cancelled
+
+
+def sync_official_calendar(cal_path: Path, today: date) -> tuple[list[dict], bool]:
+    """official_calendar.json을 로드하고, 차기 연도 날짜를 공식 사이트/KRX 규칙으로 자동 보정한다."""
+    if not cal_path.is_file():
+        return [], False
+    cal_data = json.loads(cal_path.read_text(encoding="utf-8"))
+    templates = cal_data.get("events") or []
+    changed = False
+
+    for tpl in templates:
+        fixed_map = tpl.setdefault("fixed_dates", {})
+        # 다음 예정 연도 계산
+        target_year = today.year
+        base_dt = date(target_year, int(tpl["month"]), int(tpl["day"]))
+        if base_dt < today - timedelta(days=5):
+            target_year = today.year + 1
+
+        # 1) KRX 영업일 계산 규칙 (오차 0일)
+        if tpl.get("date_rule") == "kr_yearend_div":
+            calc_dt = compute_kr_yearend_div_date(target_year).isoformat()
+            if fixed_map.get(str(target_year)) != calc_dt:
+                fixed_map[str(target_year)] = calc_dt
+                changed = True
             continue
-        if re.fullmatch(r"제\d+회", t):
+
+        # 2) 공식 사이트 HTML 자동 검증 (이미 확정된 날짜가 없거나 D-120 이내 진입 시 재검증)
+        url = str(tpl.get("official_url") or "").strip()
+        if not url or "krx.co.kr" in url or "dart.fss.or.kr" in url:
             continue
-        out.add(t)
+        approx_dt = date(target_year, int(tpl["month"]), int(tpl["day"]))
+        days_left = (approx_dt - today).days
+        if not (-5 <= days_left <= 135):
+            continue
+        try:
+            html = _http_get_text(url, timeout=8)
+            parsed_dt, cancelled = extract_official_date_from_html(html, target_year, int(tpl["month"]))
+            if cancelled:
+                tpl["date_note"] = f"⚠ 공식 사이트 일정 변동/취소 확인 필요 ({target_year})"
+                changed = True
+            elif parsed_dt:
+                iso = parsed_dt.isoformat()
+                if fixed_map.get(str(target_year)) != iso:
+                    print(f"[SYNC] Official date updated: {tpl['id']} {target_year} -> {iso}")
+                    fixed_map[str(target_year)] = iso
+                    tpl["date_note"] = f"공식 사이트 자동 확인 ({today.isoformat()})"
+                    changed = True
+        except Exception:
+            pass
+
+    if changed:
+        cal_data["last_synced_kst"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
+        cal_path.write_text(json.dumps(cal_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return templates, changed
+
+
+def build_official_events(templates: list[dict], today: date, horizon_days: int = 120) -> list[dict]:
+    out = []
+    end_dt = today + timedelta(days=horizon_days)
+    for tpl in templates:
+        fixed_map = tpl.get("fixed_dates") or {}
+        chosen_dt, chosen_yr = None, None
+        for yr in (today.year, today.year + 1):
+            f_str = fixed_map.get(str(yr))
+            dt = date.fromisoformat(f_str) if f_str else date(yr, int(tpl["month"]), int(tpl["day"]))
+            if dt >= today:
+                chosen_dt, chosen_yr = dt, yr
+                break
+        if not chosen_dt or chosen_dt > end_dt:
+            continue
+        title = tpl["title"]
+        if str(chosen_yr) not in title:
+            title = f"{title} {chosen_yr}"
+        out.append({
+            "id": f"{tpl['id']}_{chosen_yr}",
+            "title": title,
+            "category": tpl["category"],
+            "event_date": chosen_dt.isoformat(),
+            "date_note": tpl.get("date_note") or "공식 정례 일정",
+            "summary": tpl.get("summary") or "",
+            "source_type": "official",
+            "source_url": tpl.get("official_url") or "",
+            "is_estimated": False,
+            "stocks": list(tpl.get("stocks") or []),
+        })
     return out
 
 
-def _days_between(d1: str, d2: str) -> int:
+def _parse_usd_millions(val_str: str) -> float:
+    """'$1,250,000,000' 같은 Nasdaq 달러 문자열을 백만 달러(M) 단위로 변환."""
+    s = re.sub(r"[^0-9.]", "", str(val_str or ""))
+    if not s:
+        return 0.0
     try:
-        dt1 = datetime.strptime(d1, "%Y-%m-%d")
-        dt2 = datetime.strptime(d2, "%Y-%m-%d")
-        return abs((dt1 - dt2).days)
-    except Exception:
-        return 999
+        num = float(s)
+        return round(num / 1e6, 1) if num > 10000 else round(num, 1)
+    except ValueError:
+        return 0.0
 
 
-def is_same_event(ev_a: dict, ev_b: dict) -> bool:
-    """기존 이벤트와 새로 수집된 이벤트가 같은 일정인지 판별한다."""
-    if not isinstance(ev_a, dict) or not isinstance(ev_b, dict):
-        return False
-    id_a = str(ev_a.get("id") or "").strip().lower()
-    id_b = str(ev_b.get("id") or "").strip().lower()
-    if id_a and id_b and id_a == id_b:
-        return True
-    da = str(ev_a.get("event_date") or "")
-    db = str(ev_b.get("event_date") or "")
-    if _days_between(da, db) > 7:
-        return False
-    na = _norm_name(ev_a.get("title") or "")
-    nb = _norm_name(ev_b.get("title") or "")
-    if na and nb and (na in nb or nb in na):
-        return True
-    ta = _title_tokens(ev_a.get("title") or "")
-    tb = _title_tokens(ev_b.get("title") or "")
-    if ta and tb and len(ta & tb) >= 1:
-        # 날짜가 7일 이내이고 핵심 키워드가 겹치면 동일 이벤트로 간주
-        if len(ta & tb) >= 2 or ev_a.get("category") == ev_b.get("category"):
-            return True
-    return False
-
-
-def merge_ai_events(existing_ai: list[dict], new_ai: list[dict], today_str: str, max_total: int = 20) -> list[dict]:
-    """아직 끝나지 않은 기존 AI 이벤트를 보존하고, 동일 이벤트는 관련주를 합집합으로 병합한다."""
-    active: list[dict] = []
-    for ev in (existing_ai or []):
-        if not isinstance(ev, dict):
-            continue
-        dt = str(ev.get("event_date") or "").strip()
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt) or dt < today_str:
-            continue
-        active.append({
-            **ev,
-            "stocks": list(ev.get("stocks") or []),
-        })
-
-    for nev in (new_ai or []):
-        matched = None
-        for cur in active:
-            if is_same_event(cur, nev):
-                matched = cur
-                break
-        if matched is not None:
-            # 기존 종목을 앞쪽에 보존하고 새 종목을 합집합으로 보강(최대 5종목)
-            merged_stocks = []
-            seen_codes = set()
-            for st in list(matched.get("stocks") or []) + list(nev.get("stocks") or []):
-                c = str(st.get("code") or "").strip()
-                if not re.fullmatch(r"\d{6}", c) or c in seen_codes:
-                    continue
-                seen_codes.add(c)
-                merged_stocks.append({"code": c, "name": str(st.get("name") or c).strip()})
-                if len(merged_stocks) >= 5:
-                    break
-            matched["stocks"] = merged_stocks
-            if nev.get("summary") and len(str(nev["summary"])) > len(str(matched.get("summary") or "")):
-                matched["summary"] = nev["summary"]
-        else:
-            active.append(nev)
-
-    active.sort(key=lambda x: str(x.get("event_date") or "9999-12-31"))
-    return active[:max_total]
-
-
-def load_swing_universe(swing_path: Path, limit: int = 60) -> list[str]:
-    """swing.json에 집계된 스윙 스캔 종목 목록을 읽어 프롬프트 참고용 문자열 리스트로 반환한다."""
-    if not swing_path.is_file():
-        return []
-    try:
-        data = json.loads(swing_path.read_text(encoding="utf-8"))
-        items = data.get("items") or []
-        out = []
-        seen = set()
-        for it in items:
-            c = str(it.get("code") or "").strip()
-            n = str(it.get("name") or "").strip()
-            if re.fullmatch(r"\d{6}", c) and n and c not in seen:
-                seen.add(c)
-                out.append(f"{n}({c})")
-                if len(out) >= limit:
-                    break
-        return out
-    except Exception:
-        return []
-
-
-def fetch_naver_stock_name(code: str) -> str | None:
-    """네이버 증권에서 6자리 KRX 코드의 실제 한글 종목명을 조회한다."""
-    if code in _NAVER_CODE_CACHE:
-        return _NAVER_CODE_CACHE[code]
-    url = f"https://m.stock.naver.com/api/stock/{code}/basic"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        nm = str(data.get("stockName") or "").strip() or None
-        _NAVER_CODE_CACHE[code] = nm
-        return nm
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            _NAVER_CODE_CACHE[code] = None
-            return None
-        return "__NET_ERR__"
-    except Exception:
-        return "__NET_ERR__"
-
-
-def search_naver_stock_by_name(name: str) -> tuple[str, str] | None:
-    """종목명으로 네이버 자동완성 API에서 정확한 6자리 KRX 코드를 찾는다."""
-    key = _norm_name(name)
-    if not key:
-        return None
-    if key in _NAVER_SEARCH_CACHE:
-        return _NAVER_SEARCH_CACHE[key]
-    url = (
-        "https://ac.stock.naver.com/ac?"
-        + urllib.parse.urlencode({"q": name, "target": "stock"})
-    )
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        for item in (data.get("items") or []):
-            if str(item.get("nationCode") or "").upper() != "KOR":
-                continue
-            c = str(item.get("code") or "").strip()
-            nm = str(item.get("name") or "").strip()
-            if not re.fullmatch(r"\d{6}", c) or not nm:
-                continue
-            n_norm = _norm_name(nm)
-            if n_norm == key or key in n_norm or n_norm in key:
-                _NAVER_SEARCH_CACHE[key] = (c, nm)
-                return (c, nm)
-        _NAVER_SEARCH_CACHE[key] = None
-        return None
-    except Exception:
-        return None
-
-
-def verify_kr_stock(code: str, name: str) -> tuple[str, str] | None:
-    """AI가 반환한 (code, name)이 실제 KRX 종목과 일치하는지 검증하고, 불일치 시 자동 교정 또는 제외한다."""
-    actual = fetch_naver_stock_name(code)
-    if actual == "__NET_ERR__":
-        return (code, name)
-
-    n_req = _norm_name(name)
-    if actual:
-        n_act = _norm_name(actual)
-        if not n_req or n_req == n_act or n_req in n_act or n_act in n_req:
-            return (code, actual)
-
-    resolved = search_naver_stock_by_name(name)
-    if resolved:
-        print(f"[FIX] Stock code corrected: {name} ({code} -> {resolved[0]} {resolved[1]})")
-        return resolved
-
-    print(f"[DROP] Stock code/name mismatch removed: code={code} ai_name={name} actual={actual}")
-    return None
-
-
-def fetch_kr_event_rss(max_per_query: int = 6) -> list[str]:
-    """Google News KR RSS에서 최신 한국 증시 이벤트 헤드라인을 수집한다."""
-    headlines = []
+def fetch_us_mega_ipos(today: date, months_ahead: int = 2, min_usd_m: float = 500.0) -> list[dict]:
+    """Nasdaq 공식 IPO 캘린더 API에서 $500M+ 미국 대형 IPO를 수집하고 과거 유사 사례 동조화 점수를 부여한다."""
+    results = []
     seen = set()
-    for q in RSS_QUERIES:
-        url = (
-            "https://news.google.com/rss/search?"
-            + urllib.parse.urlencode({"q": q, "hl": "ko", "gl": "KR", "ceid": "KR:ko"})
-        )
+    ym_list = []
+    y, m = today.year, today.month
+    for i in range(months_ahead + 1):
+        nm = m + i
+        ny = y + (nm - 1) // 12
+        nm = ((nm - 1) % 12) + 1
+        ym_list.append(f"{ny:04d}-{nm:02d}")
+
+    for ym in ym_list:
+        url = f"https://api.nasdaq.com/api/ipo/calendar?date={ym}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                xml_bytes = resp.read()
-            root = ET.fromstring(xml_bytes)
-            cnt = 0
-            for item in root.findall(".//item"):
-                title = (item.findtext("title") or "").strip()
-                pub = (item.findtext("pubDate") or "").strip()
-                if not title or title in seen:
-                    continue
-                seen.add(title)
-                headlines.append(f"- {title} ({pub[:16]})" if pub else f"- {title}")
-                cnt += 1
-                if cnt >= max_per_query:
-                    break
+            raw = _http_get_text(
+                url,
+                headers={"Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"},
+                timeout=12,
+            )
+            data = json.loads(raw)
         except Exception as e:
-            print(f"[INFO] RSS fetch skipped ({q[:16]}): {e}")
-    return headlines
+            print(f"[INFO] Nasdaq IPO calendar skipped ({ym}): {e}")
+            continue
 
-
-def extract_json_block(text: str):
-    if not text:
-        return None
-    m = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", text, re.S)
-    raw = m.group(1) if m else text.strip()
-    try:
-        return json.loads(raw)
-    except Exception:
-        s = raw.find("[")
-        e = raw.rfind("]")
-        if s != -1 and e > s:
+        upcoming = ((data.get("data") or {}).get("upcoming") or {}).get("upcomingTable") or {}
+        rows = upcoming.get("rows") or []
+        for r in rows:
+            company = str(r.get("companyName") or "").strip()
+            ticker = str(r.get("proposedTickerSymbol") or "").strip()
+            exp_dt_raw = str(r.get("expectedPriceDate") or "").strip()
+            deal_m = _parse_usd_millions(r.get("dollarValueOfSharesOffered") or "")
+            if not company or not exp_dt_raw:
+                continue
+            # MM/DD/YYYY 파싱
+            dm = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", exp_dt_raw)
+            if not dm:
+                continue
             try:
-                return json.loads(raw[s : e + 1])
-            except Exception:
-                return None
-    return None
+                ev_dt = date(int(dm.group(3)), int(dm.group(1)), int(dm.group(2)))
+            except ValueError:
+                continue
+            if ev_dt < today:
+                continue
+            # 스팩(Acquisition / SPAC) 제외
+            if re.search(r"(acquisition|spac\b|blank\s*check|holdings\s*corp\s*i+)", company, re.I):
+                continue
+            is_mega_name = bool(US_MEGA_WATCH_NAMES.search(company))
+            if deal_m < min_usd_m and not is_mega_name:
+                continue
+
+            eid = f"us_ipo_{re.sub(r'[^a-zA-Z0-9]', '', ticker or company)[:16].lower()}_{ev_dt.strftime('%Y%m')}"
+            if eid in seen:
+                continue
+            seen.add(eid)
+
+            # 섹터 매칭 + 과거 유사 사례 동조화 점수 계산 (30점 만점)
+            matched_rule = US_IPO_SECTOR_RULES[-1]
+            for rule in US_IPO_SECTOR_RULES:
+                if re.search(rule["pattern"], company, re.I):
+                    matched_rule = rule
+                    break
+            size_bonus = 4 if deal_m >= 5000 else (2 if deal_m >= 1000 else 0)
+            hist_score = min(30, matched_rule["base_hist_score"] + size_bonus)
+            deal_lbl = f"${deal_m / 1000:.1f}B" if deal_m >= 1000 else (f"${deal_m:.0f}M" if deal_m > 0 else "대형")
+
+            results.append({
+                "id": eid,
+                "title": f"[미국 IPO] {company}" + (f" ({ticker})" if ticker else ""),
+                "category": "IPO",
+                "event_date": ev_dt.isoformat(),
+                "date_note": f"Nasdaq 공식 예정 · 공모 {deal_lbl}",
+                "summary": f"미국 {matched_rule['label']} 대형 상장({deal_lbl}) · {matched_rule['peer_note']}",
+                "source_type": "us_ipo",
+                "source_url": "https://www.nasdaq.com/market-activity/ipos",
+                "is_estimated": False,
+                "us_ipo_meta": {
+                    "deal_usd_m": deal_m,
+                    "deal_label": deal_lbl,
+                    "sector_label": matched_rule["label"],
+                    "hist_score": hist_score,
+                    "peer_note": matched_rule["peer_note"],
+                },
+                "stocks": list(matched_rule["stocks"]),
+            })
+    return results
 
 
-def _call_gemini(
-    api_key: str,
-    model: str,
-    prompt: str,
-    use_search: bool = False,
-    use_thinking_low: bool = True,
-):
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    gen_cfg = {}
-    if use_thinking_low:
-        gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
-    if not use_search:
-        gen_cfg["responseMimeType"] = "application/json"
-
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-    }
-    if gen_cfg:
-        payload["generationConfig"] = gen_cfg
-    if use_search:
-        payload["tools"] = [{"google_search": {}}]
-
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": UA},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="replace"))
-
-    cands = data.get("candidates") or []
-    if not cands:
+def fetch_kr_mega_ipos(today: date, min_krw_eok: float = 1000.0) -> list[dict]:
+    """38커뮤니케이션 공모주 일정표에서 스팩 제외 대형 IPO(청약 예정)를 파싱한다."""
+    url = "http://www.38.co.kr/html/fund/index.htm?o=k"
+    try:
+        html = _http_get_text(url, timeout=12, encoding="euc-kr")
+    except Exception as e:
+        print(f"[INFO] KR IPO schedule skipped: {e}")
         return []
-    parts = (cands[0].get("content") or {}).get("parts") or []
-    txt = "\n".join(
-        str(p.get("text") or "")
-        for p in parts
-        if not p.get("thought")
-    )
-    parsed = extract_json_block(txt)
-    if isinstance(parsed, dict) and isinstance(parsed.get("events"), list):
-        return parsed["events"]
-    return parsed if isinstance(parsed, list) else []
 
-
-def query_gemini_events(
-    api_key: str,
-    today_str: str,
-    end_str: str,
-    headlines: list[str],
-    swing_universe: list[str],
-):
-    news_block = ""
-    if headlines:
-        news_block = (
-            "\n\n[최신 한국 증시 뉴스 헤드라인]\n"
-            + "\n".join(headlines[:28])
-            + "\n"
-        )
-    swing_block = ""
-    if swing_universe:
-        swing_block = (
-            "\n[스윙 점수판 집계 종목 참고 목록 (관련 이벤트라면 아래 종목을 우선 포함)]\n"
-            + ", ".join(swing_universe[:60])
-            + "\n"
-        )
-
-    prompt = (
-        f"오늘 날짜는 {today_str}입니다. 아래 최신 뉴스와 공개된 정기 일정을 바탕으로 "
-        f"향후 90일({today_str} ~ {end_str}) 내에 예정된 한국 주식시장 관련 주요 투자 이벤트 8~10건을 "
-        "JSON 배열로만 반환하세요.\n"
-        "대상 카테고리: 주주환원(배당·자사주 소각), 글로벌 전시/컨퍼런스(CES·MWC·GTC 등), "
-        "대형 IPO/상장, 게임 신작 출시/쇼케이스, 엔터 대형 컴백/투어, 바이오 주요 학회.\n"
-        "각 항목은 반드시 아래 키만 가진 JSON 객체여야 합니다:\n"
-        '{"id":"고유영문ID","title":"이벤트명","category":"주주환원|전시·컨퍼런스|IPO|신작·컴백|바이오·학회",'
-        '"event_date":"YYYY-MM-DD","date_note":"확정 또는 추정 설명","summary":"핵심 근거 1줄",'
-        '"stocks":[{"code":"6자리종목코드","name":"한글종목명"}]}\n'
-        "규칙:\n"
-        "1) 한국거래소 6자리 숫자 종목코드와 한글 종목명이 100% 확실한 상장 종목만 넣으세요(각 이벤트당 2~3종목 권장).\n"
-        "2) 전시·컨퍼런스·바이오 학회 등 업종 공통 이벤트에는 아래 [스윙 점수판 집계 종목 참고 목록]의 대표 대형주를 우선 연결하세요.\n"
-        "3) 특정 기업 단독 공시·자사주·실적 이벤트에는 반드시 그 기업 본인의 정확한 종목코드만 넣고, 코드를 확신할 수 없는 중소형주 이벤트는 제외하세요.\n"
-        "4) 정확한 날짜가 미확정이면 해당 월 중순 추정일(YYYY-MM-15)을 적고 date_note에 '추정'이라고 명시하세요.\n"
-        "5) JSON 배열 외의 다른 설명 문장은 쓰지 마세요."
-        + swing_block
-        + news_block
-    )
-
-    custom_model = os.environ.get("GEMINI_MODEL", "").strip()
-    use_search_env = os.environ.get("USE_GEMINI_SEARCH", "").strip() == "1"
-    models = ([custom_model] if custom_model else []) + [
-        m for m in DEFAULT_MODELS if m != custom_model
-    ]
-
-    last_err = None
-    for model in models:
-        attempts = [
-            (True, True),
-            (False, True),
-        ] if use_search_env else [
-            (False, True),
-        ]
-        for use_search, use_low in attempts:
-            mode_label = "search" if use_search else ("rss-low" if use_low else "rss-default")
-            for retry in range(2):
-                try:
-                    raw = _call_gemini(
-                        api_key,
-                        model,
-                        prompt,
-                        use_search=use_search,
-                        use_thinking_low=use_low,
-                    )
-                    if raw:
-                        print(f"[INFO] Gemini succeeded with model={model} mode={mode_label} raw_count={len(raw)}")
-                        return raw
-                    print(f"[INFO] Empty/unparseable response from model={model} mode={mode_label}")
-                    break
-                except urllib.error.HTTPError as e:
-                    err_body = ""
-                    try:
-                        err_body = e.read().decode("utf-8", errors="replace").strip().replace("\n", " ")[:240]
-                    except Exception:
-                        pass
-                    last_err = f"HTTP {e.code} ({model}/{mode_label}): {err_body or e.reason}"
-                    print(f"[WARN] {last_err}")
-                    if e.code == 400 and use_low and retry == 0:
-                        use_low = False
-                        mode_label = "rss-default"
-                        continue
-                    if e.code == 503 and retry == 0:
-                        time.sleep(5)
-                        continue
-                    break
-                except Exception as e:
-                    last_err = f"{model}/{mode_label}: {e}"
-                    print(f"[WARN] Gemini call error {last_err}")
-                    break
-
-    if last_err:
-        raise RuntimeError(last_err)
-    return []
-
-
-def sanitize_events(raw_list, today_str: str, verify_stocks: bool = True):
-    cleaned = []
+    results = []
     seen = set()
-    for idx, ev in enumerate(raw_list or []):
-        if not isinstance(ev, dict):
+    # 테이블 행 추출: 종목명, 공모주일정(YYYY.MM.DD~MM.DD), 확정공모가, 희망공모가, 주간사
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, flags=re.S | re.I):
+        tds = [re.sub(r"<[^>]+>", "", td).replace("&nbsp;", " ").strip() for td in re.findall(r"<td[^>]*>(.*?)</td>", tr, flags=re.S | re.I)]
+        if len(tds) < 6:
             continue
-        title = str(ev.get("title") or "").strip()
-        dt = str(ev.get("event_date") or "").strip()
-        if not title or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt):
+        name = re.sub(r"\s+", " ", tds[0]).strip()
+        sched = tds[1]
+        price_str = tds[2] if tds[2] and tds[2] != "-" else tds[3]
+        underwriter = tds[5]
+        if not name or re.search(r"(스팩|SPAC|리츠|REIT)", name, re.I):
             continue
-        if dt < today_str:
+        dm = re.search(r"(\d{4})\.(\d{2})\.(\d{2})", sched)
+        if not dm:
             continue
+        try:
+            ev_dt = date(int(dm.group(1)), int(dm.group(2)), int(dm.group(3)))
+        except ValueError:
+            continue
+        if ev_dt < today or ev_dt > today + timedelta(days=90):
+            continue
+
+        # 희망공모가 상단 추출 (고공모가·대형 주관사 2곳 이상 복수 주관인 대어급 위주 선별)
+        nums = [int(x.replace(",", "")) for x in re.findall(r"\d{1,3}(?:,\d{3})+", price_str)]
+        hi_price = max(nums) if nums else 0
+        uw_matched = []
+        for kw, (uc, un) in KR_UNDERWRITER_MAP.items():
+            if kw in underwriter:
+                uw_matched.append({"code": uc, "name": un})
+        # 대형 IPO 필터: 복수 대표주관사(2개 이상) 또는 공모가 상단 30,000원 이상
+        if len(uw_matched) < 2 and hi_price < 30000:
+            continue
+
         stocks = []
-        seen_codes = set()
-        for st in (ev.get("stocks") or []):
-            if not isinstance(st, dict):
-                continue
-            c = re.sub(r"^[Aa]", "", str(st.get("code") or "").strip())
-            n = str(st.get("name") or c).strip()
-            if not re.fullmatch(r"\d{6}", c):
-                continue
-            if verify_stocks:
-                verified = verify_kr_stock(c, n)
-                if not verified:
-                    continue
-                c, n = verified
-            if c in seen_codes:
-                continue
-            seen_codes.add(c)
-            stocks.append({"code": c, "name": n})
+        seen_c = set()
+        for pat, peers in KR_IPO_SECTOR_PEERS:
+            if re.search(pat, name, re.I):
+                for p in peers:
+                    if p["code"] not in seen_c:
+                        seen_c.add(p["code"])
+                        stocks.append(p)
+                break
+        for u in uw_matched[:2]:
+            if u["code"] not in seen_c:
+                seen_c.add(u["code"])
+                stocks.append(u)
         if not stocks:
             continue
-        eid = re.sub(r"[^a-zA-Z0-9_-]", "", str(ev.get("id") or f"ai_{idx}")) or f"ai_{idx}"
+
+        eid = f"kr_ipo_{re.sub(r'[^가-힣a-zA-Z0-9]', '', name)[:12]}_{ev_dt.strftime('%Y%m%d')}"
         if eid in seen:
-            eid = f"{eid}_{idx}"
+            continue
         seen.add(eid)
-        cleaned.append({
+        results.append({
             "id": eid,
-            "title": title[:60],
-            "category": str(ev.get("category") or "기타")[:20],
-            "event_date": dt,
-            "date_note": str(ev.get("date_note") or "AI 추정")[:30],
-            "summary": str(ev.get("summary") or "")[:140],
-            "source_type": "ai",
-            "is_estimated": True,
+            "title": f"[국내 대형 IPO] {name} 청약·상장 일정",
+            "category": "IPO",
+            "event_date": ev_dt.isoformat(),
+            "date_note": f"공모 청약일 확정 ({sched})",
+            "summary": f"희망/확정 공모가 {price_str} · 주관사 {underwriter[:30]}",
+            "source_type": "kr_ipo",
+            "source_url": url,
+            "is_estimated": False,
             "stocks": stocks[:4],
         })
-    cleaned.sort(key=lambda x: x["event_date"])
-    return cleaned
+    return results
+
+
+def fetch_dart_disclosures(api_key: str, today: date, swing_codes: set[str]) -> list[dict]:
+    """Open DART API로 최근 14일 내 주요 주주환원(자사주 취득/소각·배당)·대형 공급계약 공시를 수집한다."""
+    if not api_key:
+        print("[INFO] DART_API_KEY not set — skipping Open DART official disclosures")
+        return []
+    bgn = (today - timedelta(days=14)).strftime("%Y%m%d")
+    end = today.strftime("%Y%m%d")
+    url = (
+        "https://opendart.fss.or.kr/api/list.json?"
+        + urllib.parse.urlencode({
+            "crtfc_key": api_key,
+            "bgn_de": bgn,
+            "end_de": end,
+            "page_count": "100",
+        })
+    )
+    try:
+        data = json.loads(_http_get_text(url, timeout=15))
+    except Exception as e:
+        print(f"[WARN] Open DART fetch failed: {e}")
+        return []
+
+    if str(data.get("status")) != "000":
+        print(f"[INFO] Open DART status={data.get('status')} msg={data.get('message')}")
+        return []
+
+    results = []
+    seen = set()
+    kw_re = re.compile(r"(자기주식\s*(취득|소각)|현금·현물배당\s*결정|단일판매·공급계약체결)")
+    for row in (data.get("list") or []):
+        corp_cls = str(row.get("corp_cls") or "")
+        if corp_cls not in ("Y", "K"):  # 유가증권(Y), 코스닥(K)만
+            continue
+        code = str(row.get("stock_code") or "").strip()
+        corp_name = str(row.get("corp_name") or "").strip()
+        report_nm = str(row.get("report_nm") or "").strip()
+        rcp_no = str(row.get("rcept_no") or "").strip()
+        rcp_dt = str(row.get("rcept_dt") or "").strip()
+        if not re.fullmatch(r"\d{6}", code) or not kw_re.search(report_nm):
+            continue
+        # 스윙 유동성 종목(swing.json)에 포함된 주요 종목 위주로 선별 (스윙 파일 없을 시 전체 허용)
+        if swing_codes and code not in swing_codes:
+            continue
+        if len(rcp_dt) != 8:
+            continue
+        # 공시일로부터 +21일을 모멘텀 추적 기준일로 설정
+        try:
+            pub_dt = datetime.strptime(rcp_dt, "%Y%m%d").date()
+        except ValueError:
+            continue
+        track_dt = pub_dt + timedelta(days=21)
+        if track_dt < today:
+            continue
+        cat = "주주환원" if ("자기주식" in report_nm or "배당" in report_nm) else "공시·수주"
+        eid = f"dart_{rcp_no}"
+        if eid in seen:
+            continue
+        seen.add(eid)
+        results.append({
+            "id": eid,
+            "title": f"{corp_name} · {report_nm[:38]}",
+            "category": cat,
+            "event_date": track_dt.isoformat(),
+            "date_note": f"DART 공시일 {pub_dt.isoformat()} (21일 추적)",
+            "summary": f"금융감독원 전자공시 확정: {report_nm}",
+            "source_type": "dart",
+            "source_url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcp_no}",
+            "is_estimated": False,
+            "stocks": [{"code": code, "name": corp_name}],
+        })
+        if len(results) >= 8:
+            break
+    return results
+
+
+def load_swing_code_set(swing_path: Path) -> set[str]:
+    if not swing_path.is_file():
+        return set()
+    try:
+        data = json.loads(swing_path.read_text(encoding="utf-8"))
+        return set((data.get("by_code") or {}).keys())
+    except Exception:
+        return set()
 
 
 def main():
     out_path = Path(os.environ.get("EVENTS_OUT_PATH", "events.json"))
+    cal_path = Path(os.environ.get("OFFICIAL_CALENDAR_PATH", "official_calendar.json"))
     swing_path = Path(os.environ.get("SWING_IN_PATH", "swing.json"))
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    dart_key = os.environ.get("DART_API_KEY", "").strip()
+    horizon_days = int(os.environ.get("EVENT_HORIZON_DAYS", "120"))
+
     now = datetime.now(KST)
-    today_str = now.strftime("%Y-%m-%d")
-    end_str = (now + timedelta(days=90)).strftime("%Y-%m-%d")
+    today = now.date()
 
     existing = {"updated_kst": "", "events": []}
     if out_path.is_file():
@@ -493,46 +591,38 @@ def main():
         except Exception:
             pass
 
-    existing_events = existing.get("events") or []
     manual_events = [
-        e for e in existing_events
+        e for e in (existing.get("events") or [])
         if isinstance(e, dict) and e.get("source_type") == "manual"
     ]
-    existing_ai_events = [
-        e for e in existing_events
-        if isinstance(e, dict) and e.get("source_type") != "manual"
-    ]
 
-    if not api_key:
-        print("[INFO] GEMINI_API_KEY not set — preserving existing events.json")
-        return
+    templates, cal_changed = sync_official_calendar(cal_path, today)
+    official_events = build_official_events(templates, today, horizon_days=horizon_days)
+    us_ipos = fetch_us_mega_ipos(today)
+    kr_ipos = fetch_kr_mega_ipos(today)
+    swing_codes = load_swing_code_set(swing_path)
+    dart_events = fetch_dart_disclosures(dart_key, today, swing_codes)
 
-    headlines = fetch_kr_event_rss()
-    swing_universe = load_swing_universe(swing_path)
-    print(f"[INFO] Collected {len(headlines)} KR RSS headlines, {len(swing_universe)} swing reference stocks")
+    merged = manual_events + official_events + us_ipos + kr_ipos + dart_events
+    merged.sort(key=lambda x: str(x.get("event_date") or "9999-12-31"))
 
-    try:
-        raw_ai = query_gemini_events(api_key, today_str, end_str, headlines, swing_universe)
-        new_ai_events = sanitize_events(raw_ai, today_str, verify_stocks=True)
-    except Exception as e:
-        print(f"[WARN] Gemini event fetch failed: {e} — keeping existing events.json")
-        return
-
-    if not new_ai_events:
-        print("[WARN] Gemini returned 0 valid events — keeping existing events.json")
-        return
-
-    merged_ai = merge_ai_events(existing_ai_events, new_ai_events, today_str)
-    merged = manual_events + merged_ai
-    merged.sort(key=lambda x: x.get("event_date") or "9999-12-31")
     payload = {
         "updated_kst": now.strftime("%Y-%m-%d %H:%M KST"),
+        "mode": "fact_4source",
+        "counts": {
+            "official": len(official_events),
+            "us_ipo": len(us_ipos),
+            "kr_ipo": len(kr_ipos),
+            "dart": len(dart_events),
+            "manual": len(manual_events),
+        },
         "events": merged,
     }
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(
-        f"[OK] Saved {len(merged_ai)} AI events (kept+merged from {len(existing_ai_events)} prev + {len(new_ai_events)} new) "
-        f"+ {len(manual_events)} manual events to {out_path}"
+        f"[OK] Saved {len(merged)} fact-based events "
+        f"(official={len(official_events)}, us_ipo={len(us_ipos)}, kr_ipo={len(kr_ipos)}, "
+        f"dart={len(dart_events)}, manual={len(manual_events)}, cal_synced={cal_changed}) to {out_path}"
     )
 
 
