@@ -161,9 +161,11 @@ const state = {
   statsExpanded: false,
   lastDayTab: 'KOSPI',
   swingSubTab: 'SCORE',
+  swingMarket: 'ALL',
   swingFilter: 'ALL',
   swingSearch: '',
   swingData: null,
+  swingUsData: null,
   swingLoading: false,
   swingError: '',
   eventsData: null,
@@ -4090,7 +4092,7 @@ function renderHoldingsView() {
       </div>`;
   };
 
-  const swingByCode = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
+  const swingByCode = { ...((state.swingData && state.swingData.by_code) || {}), ...((state.swingUsData && state.swingUsData.by_code) || {}) };
   const renderSwingBadgeForHolding = (code) => {
     const sw = swingByCode[String(code)];
     if (!sw) return '';
@@ -4352,20 +4354,28 @@ function saveHiddenEventIds(setObj) {
 
 async function fetchSwingData(force = false) {
   if (state.swingLoading) return;
-  if (!force && state.swingData) return;
+  if (!force && (state.swingData || state.swingUsData)) return;
   state.swingLoading = true;
   state.swingError = '';
   if (state.tab === 'SWING') renderSwingView();
   try {
     const ts = Date.now();
-    const [sRes, eRes] = await Promise.all([
-      fetch(`swing.json?t=${ts}`),
+    const [sRes, uRes, eRes] = await Promise.all([
+      fetch(`swing.json?t=${ts}`).catch(() => null),
+      fetch(`swing_us.json?t=${ts}`).catch(() => null),
       fetch(`events.json?t=${ts}`).catch(() => null),
     ]);
+    let anyLoaded = false;
     if (sRes && sRes.ok) {
       state.swingData = await sRes.json();
-    } else {
-      state.swingError = 'swing.json이 아직 생성되지 않았습니다. GitHub Actions에서 Daily KR Swing Scoreboard를 1회 실행해 주세요.';
+      anyLoaded = true;
+    }
+    if (uRes && uRes.ok) {
+      state.swingUsData = await uRes.json();
+      anyLoaded = true;
+    }
+    if (!anyLoaded) {
+      state.swingError = 'swing.json / swing_us.json이 아직 생성되지 않았습니다. GitHub Actions에서 스윙 스캐너를 1회 실행해 주세요.';
     }
     if (eRes && eRes.ok) {
       state.eventsData = await eRes.json();
@@ -4377,6 +4387,44 @@ async function fetchSwingData(force = false) {
     if (state.tab === 'SWING') renderSwingView();
     if (state.tab === 'HOLDINGS') renderHoldingsView();
   }
+}
+
+function isUsSwingCode(code, item) {
+  if (item && (item.market === 'US' || item.currency === 'USD')) return true;
+  return /^[A-Z][A-Z0-9.-]{0,5}$/.test(String(code || '').trim());
+}
+
+function fmtSwingPx(val, isUs) {
+  const n = Number(val || 0);
+  if (isUs) return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Math.round(n).toLocaleString() + '원';
+}
+
+function mergeEventHistoryMaps(krMap, usMap) {
+  const out = {};
+  const keys = new Set([...Object.keys(krMap || {}), ...Object.keys(usMap || {})]);
+  keys.forEach(k => {
+    const a = krMap && krMap[k];
+    const b = usMap && usMap[k];
+    if (a && b && Number(a.total_cnt || 0) > 0 && Number(b.total_cnt || 0) > 0) {
+      const tA = Number(a.total_cnt || 0);
+      const tB = Number(b.total_cnt || 0);
+      const tot = tA + tB;
+      const avg = ((Number(a.avg_ret_pct || 0) * tA) + (Number(b.avg_ret_pct || 0) * tB)) / tot;
+      out[k] = {
+        is_recurring: Boolean(a.is_recurring || b.is_recurring),
+        avg_ret_pct: Number(avg.toFixed(2)),
+        win_cnt: Number(a.win_cnt || 0) + Number(b.win_cnt || 0),
+        total_cnt: tot,
+        window: a.window || b.window || '',
+      };
+    } else if (a) {
+      out[k] = a;
+    } else if (b) {
+      out[k] = b;
+    }
+  });
+  return out;
 }
 
 function calcDDay(dateStr) {
@@ -4530,37 +4578,74 @@ function renderSwingView() {
   </div>`;
 
   if (sub === 'SCORE') {
-    if (state.swingLoading && !state.swingData) {
-      html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-70" style="${cardStyle}">스윙 점수판을 불러오는 중입니다...</div>`;
-    } else if (!state.swingData) {
+    if (state.swingLoading && !state.swingData && !state.swingUsData) {
+      html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-70" style="${cardStyle}">한·미 통합 스윙 점수판을 불러오는 중입니다...</div>`;
+    } else if (!state.swingData && !state.swingUsData) {
       html += `<div class="rounded-[24px] p-5 space-y-2 text-center" style="${cardStyle}">
         <div class="text-sm font-black">📈 스윙 점수판 준비 중</div>
-        <div class="text-[11.5px] font-semibold opacity-75 leading-relaxed">${escHoldHtml(state.swingError || 'GitHub Actions에서 Daily KR Swing Scoreboard를 1회 실행하면 swing.json이 생성됩니다.')}</div>
+        <div class="text-[11.5px] font-semibold opacity-75 leading-relaxed">${escHoldHtml(state.swingError || 'GitHub Actions에서 스윙 스캐너를 1회 실행하면 점수판이 생성됩니다.')}</div>
       </div>`;
     } else {
       const sd = state.swingData;
-      const reg = sd.market_regime || {};
-      const bull = Boolean(reg.above_ma60);
-      const regBg = bull ? (d ? 'rgba(16,185,129,0.16)' : '#ECFDF5') : (d ? 'rgba(239,68,68,0.16)' : '#FEF2F2');
-      const regFg = bull ? (d ? '#6EE7B7' : '#047857') : (d ? '#FCA5A5' : '#B91C1C');
+      const usd = state.swingUsData;
+      const renderRegimePill = (flag, reg, fallbackLabel) => {
+        if (!reg) return '';
+        const bull = Boolean(reg.above_ma60);
+        const rBg = bull ? (d ? 'rgba(16,185,129,0.16)' : '#ECFDF5') : (d ? 'rgba(239,68,68,0.16)' : '#FEF2F2');
+        const rFg = bull ? (d ? '#6EE7B7' : '#047857') : (d ? '#FCA5A5' : '#B91C1C');
+        return `<span class="px-2.5 py-1 rounded-full text-[10.5px] font-black" style="background:${rBg}; color:${rFg};">${flag} ${escHoldHtml(reg.label || fallbackLabel)}</span>`;
+      };
+      const krPill = sd ? renderRegimePill('🇰🇷', sd.market_regime || {}, '국내 레짐 확인') : '';
+      const usPill = usd
+        ? renderRegimePill('🇺🇸', usd.market_regime || {}, '미국 레짐 확인')
+        : `<span class="px-2.5 py-1 rounded-full text-[10.5px] font-bold opacity-60" style="${tileStyle}">🇺🇸 미국 배치 미수집</span>`;
+
+      const cntParts = [];
+      if (sd) cntParts.push(`🇰🇷 ${sd.scanned_count || 0}`);
+      if (usd) cntParts.push(`🇺🇸 ${usd.scanned_count || 0}`);
+      const updParts = [];
+      if (sd?.updated_kst) updParts.push(`🇰🇷 ${sd.updated_kst}`);
+      if (usd?.updated_kst) updParts.push(`🇺🇸 ${usd.updated_kst}`);
 
       html += `<div class="rounded-[24px] p-4 space-y-2" style="${cardStyle}">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-black" style="background:${regBg}; color:${regFg};">${escHoldHtml(reg.label || '시장 레짐 확인')}</span>
-          <span class="text-[10.5px] font-bold opacity-60 tabular">${escHoldHtml(sd.updated_kst || '')} · ${sd.scanned_count || 0}종목</span>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          ${krPill}${usPill}
+        </div>
+        <div class="flex items-center justify-between gap-2 flex-wrap text-[10.5px] font-bold opacity-60 tabular">
+          <span>${updParts.join(' · ')}</span>
+          <span>총 ${cntParts.join(' + ')}종목</span>
         </div>
         <div class="text-[11px] font-semibold opacity-75 leading-relaxed">
-          4~12주 중장기 점수판(100점) · 주 1회 점검 · 매도 경고: <b>60일선 이탈</b> 또는 <b>점수 -15점 급락</b>
+          4~12주 한·미 통합 점수판(100점) · 동일 척도 순위 정렬 · 매도 경고: <b>60일선 이탈</b> 또는 <b>점수 -15점 급락</b>
         </div>
       </div>`;
 
-      const items = Array.isArray(sd.items) ? sd.items : [];
-      const counts = { ALL: items.length, BUY: 0, HOLD: 0, OVERHEAT: 0, EXIT: 0 };
-      items.forEach(it => { if (counts[it.status] !== undefined) counts[it.status]++; });
+      const krItems = (Array.isArray(sd?.items) ? sd.items : []).map(it => ({ ...it, market: 'KR', currency: 'KRW' }));
+      const usItems = (Array.isArray(usd?.items) ? usd.items : []).map(it => ({ ...it, market: 'US', currency: 'USD' }));
+      const allItems = [...krItems, ...usItems].sort((a, b) => {
+        const sDiff = Number(b.score || 0) - Number(a.score || 0);
+        if (sDiff !== 0) return sDiff;
+        return Number(b.metrics?.rs60_pct || 0) - Number(a.metrics?.rs60_pct || 0);
+      });
+
+      const mKey = state.swingMarket || 'ALL';
+      const marketFiltered = mKey === 'ALL' ? allItems : allItems.filter(it => it.market === mKey);
+      const counts = { ALL: marketFiltered.length, BUY: 0, HOLD: 0, OVERHEAT: 0, EXIT: 0 };
+      marketFiltered.forEach(it => { if (counts[it.status] !== undefined) counts[it.status]++; });
       const fKey = state.swingFilter || 'ALL';
       const qTxt = (state.swingSearch || '').trim().toLowerCase();
 
       html += `<div class="space-y-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          ${[
+            ['ALL', `🌐 한·미 통합 ${allItems.length}`],
+            ['KR', `🇰🇷 국내 ${krItems.length}`],
+            ['US', `🇺🇸 미국 ${usItems.length}`],
+          ].map(([mk, lbl]) => {
+            const on = mKey === mk;
+            return `<button type="button" data-swing-market="${mk}" class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-black shrink-0 transition-colors" style="background:${on ? (d ? '#F8FAFC' : '#111827') : c.card}; color:${on ? (d ? '#0F172A' : '#FFFFFF') : c.muted}; border:1px solid ${c.border};">${lbl}</button>`;
+          }).join('')}
+        </div>
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           ${[
             ['ALL', `전체 ${counts.ALL}`],
@@ -4573,15 +4658,15 @@ function renderSwingView() {
             return `<button type="button" data-swing-filter="${k}" class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-black shrink-0 transition-colors" style="background:${on ? (d ? '#F8FAFC' : '#111827') : c.card}; color:${on ? (d ? '#0F172A' : '#FFFFFF') : c.muted}; border:1px solid ${c.border};">${lbl}</button>`;
           }).join('')}
         </div>
-        <input id="swing-search-input" type="text" value="${escHoldHtml(state.swingSearch || '')}" placeholder="종목명 · 코드 · 업종 검색" class="w-full px-3.5 py-2 rounded-2xl text-xs font-bold outline-none" style="background:${c.card}; border:1px solid ${c.border}; color:${c.text};" />
+        <input id="swing-search-input" type="text" value="${escHoldHtml(state.swingSearch || '')}" placeholder="종목명 · 티커 · 코드 · 업종 검색 (예: 엔비디아, NVDA, 셀트리온)" class="w-full px-3.5 py-2 rounded-2xl text-xs font-bold outline-none" style="background:${c.card}; border:1px solid ${c.border}; color:${c.text};" />
       </div>`;
 
       const buildSwingCardsHtml = (qStr) => {
         const qLow = (qStr || '').trim().toLowerCase();
-        const filtered = items.filter(it => {
+        const filtered = marketFiltered.filter(it => {
           if (fKey !== 'ALL' && it.status !== fKey) return false;
           if (qLow) {
-            const hay = `${it.name} ${it.code} ${it.sector || ''}`.toLowerCase();
+            const hay = `${it.name} ${it.code} ${it.sector || ''} ${it.market || ''}`.toLowerCase();
             if (!hay.includes(qLow)) return false;
           }
           return true;
@@ -4590,6 +4675,8 @@ function renderSwingView() {
           return `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-60" style="${cardStyle}">해당 조건의 종목이 없습니다.</div>`;
         }
         return filtered.map((it, idx) => {
+          const isUs = isUsSwingCode(it.code, it);
+          const flag = isUs ? '🇺🇸' : '🇰🇷';
           const isBuy = it.status === 'BUY';
           const isExit = it.status === 'EXIT';
           const isHot = it.status === 'OVERHEAT';
@@ -4606,29 +4693,34 @@ function renderSwingView() {
             ['추세', bk.trend, 30],
             ['RS', bk.rs, 25],
             ['신고가', bk.high52, 15],
-            ['수급', bk.flow, 20],
+            [isUs ? '매집' : '수급', bk.flow, 20],
             ['안정', Math.max(0, bk.regime || 0), 10],
           ];
           if (bk.consensus !== null && bk.consensus !== undefined) {
             bars.push(['실적', bk.consensus, 25]);
           }
+          const flowMetricHtml = isUs
+            ? `<span>20일매집비 ${Number(mt.vol_ratio_20d || 0).toFixed(2)}x (상승 ${mt.up_days_20d || 0}/20일)</span>`
+            : `<span>20일수급 ${mt.flow_pos_days || 0}/${mt.flow_days || 0}일 (${fmtSigned(mt.flow_net_eok, '억')})</span>`;
+
           return `<div class="rounded-[24px] p-4 space-y-2.5 tabular" style="${cardStyle}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-[10px] font-black opacity-55">#${idx + 1}</span>
+                  <span class="text-[11px]" title="${isUs ? '미국' : '국내'}">${flag}</span>
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${stBg}; color:${stFg};">${escHoldHtml(it.status_label)}</span>
                   <span class="text-[10px] font-bold opacity-55">${escHoldHtml(it.sector || '기타')}</span>
                   ${it.profile === 'v2_consensus' ? `<span class="text-[9.5px] font-black opacity-65">· 실적반영</span>` : ''}
                 </div>
                 <div class="mt-1 flex items-baseline gap-1.5">
                   <span class="text-[15.5px] font-black tracking-tight">${escHoldHtml(it.name)}</span>
-                  <span class="text-[10.5px] font-bold opacity-50">${it.code}</span>
+                  <span class="text-[10.5px] font-bold opacity-50">${escHoldHtml(it.code)}</span>
                 </div>
               </div>
               <div class="text-right shrink-0">
                 <div class="text-lg font-black leading-none">${it.score}점${dltHtml}</div>
-                <div class="text-[11px] font-extrabold mt-1" style="color:${pCol}">${Number(it.price || 0).toLocaleString()}원 (${pAr} ${fmtSigned(it.pct, '%')})</div>
+                <div class="text-[11px] font-extrabold mt-1" style="color:${pCol}">${fmtSwingPx(it.price, isUs)} (${pAr} ${fmtSigned(it.pct, '%')})</div>
               </div>
             </div>
             ${it.exit_reason ? `<div class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="background:${stBg}; color:${stFg};">경고 사유: ${escHoldHtml(it.exit_reason)}</div>` : ''}
@@ -4650,22 +4742,22 @@ function renderSwingView() {
               <span>20일이격 ${fmtSigned(mt.disp20_pct, '%')}</span>
               <span>52주고점 ${fmtSigned(mt.dd52_pct, '%')}</span>
               <span>RS(60일) ${fmtSigned(mt.rs60_pct, '%')}</span>
-              <span>20일수급 ${mt.flow_pos_days || 0}/${mt.flow_days || 0}일 (${fmtSigned(mt.flow_net_eok, '억')})</span>
+              ${flowMetricHtml}
               ${mt.op_yoy_pct !== null && mt.op_yoy_pct !== undefined ? `<span>영업이익 ${fmtSigned(mt.op_yoy_pct, '%')}</span>` : ''}
               ${mt.fwd_per ? `<span>PER ${mt.fwd_per}배</span>` : ''}
             </div>
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div class="p-2 rounded-xl" style="${tileStyle}">
                 <div class="text-[9.5px] font-bold opacity-60">20일선 눌림 추가매수</div>
-                <div class="font-black mt-0.5">${Number(it.add_buy_lo || 0).toLocaleString()} ~ ${Number(it.add_buy_hi || 0).toLocaleString()}원</div>
+                <div class="font-black mt-0.5">${fmtSwingPx(it.add_buy_lo, isUs)} ~ ${fmtSwingPx(it.add_buy_hi, isUs)}</div>
               </div>
               <div class="p-2 rounded-xl" style="${tileStyle}">
                 <div class="text-[9.5px] font-bold opacity-60">60일선 이탈 기준</div>
-                <div class="font-black mt-0.5" style="color:${c.down}">${Number(it.stop_ma60 || 0).toLocaleString()}원</div>
+                <div class="font-black mt-0.5" style="color:${c.down}">${fmtSwingPx(it.stop_ma60, isUs)}</div>
               </div>
             </div>
             <div class="flex justify-end">
-              <button type="button" data-swing-open="${it.code}" data-swing-name="${escHoldHtml(it.name)}" class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="${tileStyle}">종목 관측으로 보기 →</button>
+              <button type="button" data-swing-open="${escHoldHtml(it.code)}" data-swing-name="${escHoldHtml(it.name)}" class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="${tileStyle}">종목 관측으로 보기 →</button>
             </div>
           </div>`;
         }).join('');
@@ -4688,20 +4780,19 @@ function renderSwingView() {
       const snap = pinnedMap[pid];
       if (!snap || typeof snap !== 'object') return;
       const live = liveMap.get(pid);
-      // Merge stocks union if live version still exists
       const stMerged = [];
       const seenSt = new Set();
       [...(Array.isArray(snap.stocks) ? snap.stocks : []), ...(Array.isArray(live?.stocks) ? live.stocks : [])].forEach(st => {
         const sc = String(st?.code || '');
         if (!sc || seenSt.has(sc)) return;
         seenSt.add(sc);
-        stMerged.push({ code: sc, name: st.name || sc });
+        stMerged.push({ code: sc, name: st.name || sc, market: st.market });
       });
       combinedList.push({ ...(live || {}), ...snap, id: pid, stocks: stMerged, _pinned: true });
       seenEvIds.add(pid);
     });
     const hiddenIds = loadHiddenEventIds();
-    // 2) Remaining unpinned events (skip hidden AI events)
+    // 2) Remaining unpinned events (skip hidden events)
     [...userEvents, ...aiEvents].forEach(ev => {
       if (!ev || !ev.id) return;
       const eid = String(ev.id);
@@ -4709,8 +4800,14 @@ function renderSwingView() {
       seenEvIds.add(eid);
       combinedList.push({ ...ev, _pinned: false });
     });
-    const byCode = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
-    const evHistMap = (state.swingData && state.swingData.event_history) ? state.swingData.event_history : {};
+    const byCode = {
+      ...((state.swingData && state.swingData.by_code) || {}),
+      ...((state.swingUsData && state.swingUsData.by_code) || {}),
+    };
+    const evHistMap = mergeEventHistoryMaps(
+      state.swingData && state.swingData.event_history,
+      state.swingUsData && state.swingUsData.event_history
+    );
     const evSortMode = state.eventSortMode || 'SCORE';
     combinedList.forEach(ev => {
       const dd = calcDDay(ev.event_date);
@@ -4732,7 +4829,7 @@ function renderSwingView() {
     html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <div class="text-xs font-black">📅 이벤트 선취매 레이더</div>
+          <div class="text-xs font-black">📅 글로벌·국내 이벤트 선취매 레이더</div>
           <div class="text-[10.5px] font-semibold opacity-65 mt-0.5">D-60~D-15 분할 매집 · D-7~D-0 재료 임박 익절 검토</div>
           <div class="text-[10px] font-bold opacity-55 mt-0.5">★ 조건충족(60점↑·60일선↑) · ○ 기준미달 · ▲ 과열 · ▼ 이탈</div>
         </div>
@@ -4750,7 +4847,7 @@ function renderSwingView() {
       </div>
       ${state.eventFormOpen ? `
         <form id="user-event-form" class="space-y-2 pt-2 border-t" style="border-color:${c.border};">
-          <input id="ev-in-title" type="text" required placeholder="이벤트명 (예: 삼성전자 주주환원책 발표, ○○게임 신작)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
+          <input id="ev-in-title" type="text" required placeholder="이벤트명 (예: NVIDIA 실적, 삼성전자 주주환원)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
           <div class="grid grid-cols-2 gap-2">
             <input id="ev-in-date" type="date" required class="px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
             <select id="ev-in-cat" class="px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};">
@@ -4762,15 +4859,15 @@ function renderSwingView() {
               <option value="기타">기타</option>
             </select>
           </div>
-          <input id="ev-in-codes" type="text" required placeholder="관련 6자리 종목코드 쉼표 구분 (예: 005930, 009150)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
-          <input id="ev-in-note" type="text" placeholder="메모 (선택, 예: 배당/자사주 소각 기대)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
+          <input id="ev-in-codes" type="text" required placeholder="관련 코드/티커 쉼표 구분 (예: 005930, NVDA, LLY)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
+          <input id="ev-in-note" type="text" placeholder="메모 (선택, 예: 신제품 공개·배당 기대)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
           <button type="submit" class="w-full py-2 rounded-xl text-xs font-black" style="background:${c.up}; color:#FFFFFF;">저장하기</button>
         </form>
       ` : ''}
     </div>`;
 
     if (!merged.length) {
-      html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">등록된 이벤트가 없습니다. 위 <b>+ 이벤트 추가</b>로 관심 일정을 등록하거나 주간 Gemini 수집을 실행해 주세요.</div>`;
+      html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">등록된 이벤트가 없습니다. 위 <b>+ 이벤트 추가</b>로 관심 일정을 등록하거나 주간 이벤트 수집을 실행해 주세요.</div>`;
     } else {
       merged.forEach((ev, evIdx) => {
         const dDay = ev._dDay !== undefined ? ev._dDay : calcDDay(ev.event_date);
@@ -4822,6 +4919,8 @@ function renderSwingView() {
           <div class="flex flex-wrap gap-1.5">
             ${stList.map(s => {
               const sw = byCode[String(s.code)];
+              const isUs = isUsSwingCode(s.code, sw || s);
+              const flag = isUs ? '🇺🇸 ' : '🇰🇷 ';
               const nm = sw ? sw.name : (s.name || s.code);
               const disp = sw ? Number(sw.metrics?.disp20_pct || 0) : 0;
               let tier = 4;
@@ -4855,7 +4954,7 @@ function renderSwingView() {
                   btnStyle = `${tileStyle} opacity:0.68;`;
                 }
               }
-              return { tier, score: sw ? Number(sw.score || 0) : -1, html: `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${btnStyle}">${icon}${escHoldHtml(nm)}${metaTxt} →</button>` };
+              return { tier, score: sw ? Number(sw.score || 0) : -1, html: `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${btnStyle}">${icon}${flag}${escHoldHtml(nm)}${metaTxt} →</button>` };
             }).sort((a, b) => (a.tier - b.tier) || (b.score - a.score)).map(x => x.html).join('')}
           </div>
           <div class="flex items-center justify-between gap-2 pt-0.5">
@@ -4881,6 +4980,12 @@ function renderSwingView() {
   if (bEv) bEv.onclick = () => { state.swingSubTab = 'EVENTS'; renderSwingView(); };
   if (bRef) bRef.onclick = () => fetchSwingData(true);
 
+  box.querySelectorAll('[data-swing-market]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.swingMarket = el.dataset.swingMarket || 'ALL';
+      renderSwingView();
+    });
+  });
   box.querySelectorAll('[data-swing-filter]').forEach(el => {
     el.addEventListener('click', () => {
       state.swingFilter = el.dataset.swingFilter || 'ALL';
@@ -4932,11 +5037,18 @@ function renderSwingView() {
       const cat = (document.getElementById('ev-in-cat')?.value || '기타').trim();
       const rawCodes = (document.getElementById('ev-in-codes')?.value || '').trim();
       const note = (document.getElementById('ev-in-note')?.value || '').trim();
-      const codes = rawCodes.split(/[,\s]+/).map(x => x.trim()).filter(x => /^\d{6}$/.test(x));
+      const codes = rawCodes
+        .split(/[,\s]+/)
+        .map(x => x.trim().toUpperCase())
+        .filter(x => /^\d{6}$/.test(x) || /^[A-Z][A-Z0-9.-]{0,5}$/.test(x));
       if (!title || !dt || !codes.length) {
-        showToast('이벤트명, 날짜, 6자리 종목코드를 확인해 주세요');
+        showToast('이벤트명, 날짜, 종목코드/티커를 확인해 주세요');
         return;
       }
+      const allByCode = {
+        ...((state.swingData && state.swingData.by_code) || {}),
+        ...((state.swingUsData && state.swingUsData.by_code) || {}),
+      };
       const list = loadUserEvents();
       list.push({
         id: 'u_' + Date.now(),
@@ -4946,7 +5058,11 @@ function renderSwingView() {
         summary: note,
         source_type: 'user_local',
         is_estimated: false,
-        stocks: codes.map(c => ({ code: c, name: (state.swingData?.by_code?.[c]?.name) || c })),
+        stocks: codes.map(cd => ({
+          code: cd,
+          name: (allByCode[cd]?.name) || cd,
+          market: /^\d{6}$/.test(cd) ? 'KR' : 'US',
+        })),
       });
       saveUserEvents(list);
       state.eventFormOpen = false;
@@ -5011,21 +5127,5 @@ function renderSwingView() {
       renderSwingView();
     });
   });
-  box.querySelectorAll('[data-swing-open]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const code = btn.dataset.swingOpen;
-      const name = btn.dataset.swingName || code;
-      state.tab = 'STOCK';
-      state.lastDayTab = 'STOCK';
-      state.phaseOverride = null;
-      state.lastTickPrice = null;
-      state.stockDisplayNameHint = name;
-      state.stockQuery = code;
-      safeWrite('daybook_v8_stock', code);
-      const inp = document.getElementById('stock-search-input');
-      if (inp) inp.value = name;
-      scheduleLiveLoops();
-      fetchStockData(code, false);
-    });
-  });
+  bindSwingOpenBtns(box);
 }
