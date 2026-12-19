@@ -1,6 +1,6 @@
 {
   "scan_date": "2026-12-19",
-  "updated_kst": "2026-12-19 15:13 KST",
+  "updated_kst": "2026-12-19 16:18 KST",
   "market_regime": {
     "benchmark": "KODEX 200 (069500)",
     "price": 80075,
@@ -9,7 +9,7 @@
     "dist_ma60_pct": -9.41,
     "label": "▼ 조정장 (코스피 60일선 하회)"
   },
-  "scanned_count": 86,
+  "scanned_count": 93,
   "items": [
     {
       "code": "011200",
@@ -1024,6 +1024,50 @@
       }
     },
     {
+      "code": "032640",
+      "name": "LG유플러스",
+      "sector": "기타",
+      "price": 14830,
+      "pct": -0.07,
+      "tr_eok": 220,
+      "score": 57,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 14810,
+      "add_buy_hi": 15350,
+      "stop_ma60": 14820,
+      "breakdown": {
+        "trend": 15.0,
+        "rs": 15.9,
+        "high52": 8.0,
+        "flow": 6.5,
+        "regime": 2.0,
+        "consensus": 21.5
+      },
+      "metrics": {
+        "ma20": 15042.0,
+        "ma60": 14970.8,
+        "ma120": 14858.1,
+        "aligned_full": true,
+        "above_ma60": false,
+        "dist_ma60_pct": -0.94,
+        "disp20_pct": -1.41,
+        "rs20_pct": -6.27,
+        "rs60_pct": 30.28,
+        "dd52_pct": -21.12,
+        "flow_days": 20,
+        "flow_pos_days": 9,
+        "flow_net_eok": -29.1,
+        "op_yoy_pct": 28.8,
+        "eps_yoy_pct": 42.7,
+        "fwd_per": 8.7,
+        "rev_pct": null
+      }
+    },
+    {
       "code": "010120",
       "name": "LS ELECTRIC",
       "sector": "기타",
@@ -1640,6 +1684,50 @@
       }
     },
     {
+      "code": "138040",
+      "name": "메리츠금융지주",
+      "sector": "기타",
+      "price": 126700,
+      "pct": 2.01,
+      "tr_eok": 378,
+      "score": 51,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 124600,
+      "add_buy_hi": 129100,
+      "stop_ma60": 126000,
+      "breakdown": {
+        "trend": 13.0,
+        "rs": 16.8,
+        "high52": 8.0,
+        "flow": 17.2,
+        "regime": 2.0,
+        "consensus": 8.0
+      },
+      "metrics": {
+        "ma20": 126500.0,
+        "ma60": 127365.0,
+        "ma120": 123650.0,
+        "aligned_full": false,
+        "above_ma60": false,
+        "dist_ma60_pct": -0.52,
+        "disp20_pct": 0.16,
+        "rs20_pct": -4.44,
+        "rs60_pct": 25.9,
+        "dd52_pct": -15.42,
+        "flow_days": 20,
+        "flow_pos_days": 15,
+        "flow_net_eok": 251.0,
+        "op_yoy_pct": -3.8,
+        "eps_yoy_pct": 6.3,
+        "fwd_per": 9.4,
+        "rev_pct": null
+      }
+    },
+    {
       "code": "006400",
       "name": "삼성SDI",
       "sector": "기타",
@@ -1677,94 +1765,6 @@
         "flow_days": 20,
         "flow_pos_days": 10,
         "flow_net_eok": 2560.8,
-        "op_yoy_pct": null,
-        "eps_yoy_pct": null,
-        "fwd_per": null,
-        "rev_pct": null
-      }
-    },
-    {
-      "code": "009150",
-      "name": "삼성전기",
-      "sector": "기타",
-      "price": 980000,
-      "pct": -1.41,
-      "tr_eok": 6067,
-      "score": 51,
-      "score_delta": 0,
-      "profile": "v2_consensus",
-      "status": "EXIT",
-      "status_label": "▼ 추세 이탈",
-      "exit_reason": "60일선 이탈",
-      "add_buy_lo": 903000,
-      "add_buy_hi": 937000,
-      "stop_ma60": 1088000,
-      "breakdown": {
-        "trend": 5.0,
-        "rs": 17.4,
-        "high52": 0.0,
-        "flow": 17.2,
-        "regime": 2.0,
-        "consensus": 20.0
-      },
-      "metrics": {
-        "ma20": 917650.0,
-        "ma60": 1099783.3,
-        "ma120": 1263016.7,
-        "aligned_full": false,
-        "above_ma60": false,
-        "dist_ma60_pct": -10.89,
-        "disp20_pct": 6.79,
-        "rs20_pct": 22.7,
-        "rs60_pct": -3.35,
-        "dd52_pct": -59.45,
-        "flow_days": 20,
-        "flow_pos_days": 13,
-        "flow_net_eok": 8817.8,
-        "op_yoy_pct": 148.7,
-        "eps_yoy_pct": 146.5,
-        "fwd_per": 43.6,
-        "rev_pct": -0.09
-      }
-    },
-    {
-      "code": "032190",
-      "name": "다우데이타",
-      "sector": "기타",
-      "price": 24750,
-      "pct": 28.44,
-      "tr_eok": 731,
-      "score": 49,
-      "score_delta": 0,
-      "profile": "v1_price_flow",
-      "status": "WATCH",
-      "status_label": "○ 관망",
-      "exit_reason": "",
-      "add_buy_lo": 17770,
-      "add_buy_hi": 18410,
-      "stop_ma60": 17350,
-      "breakdown": {
-        "trend": 21.0,
-        "rs": 25.0,
-        "high52": 8.0,
-        "flow": 7.9,
-        "regime": -13.0,
-        "consensus": null
-      },
-      "metrics": {
-        "ma20": 18042.5,
-        "ma60": 17533.3,
-        "ma120": 18328.7,
-        "aligned_full": false,
-        "above_ma60": true,
-        "dist_ma60_pct": 41.16,
-        "disp20_pct": 37.18,
-        "rs20_pct": 55.75,
-        "rs60_pct": 52.15,
-        "dd52_pct": -21.3,
-        "flow_days": 20,
-        "flow_pos_days": 9,
-        "flow_net_eok": 12.2,
         "op_yoy_pct": null,
         "eps_yoy_pct": null,
         "fwd_per": null,
@@ -2785,6 +2785,50 @@
         "rev_pct": null
       }
     },
+    "032640": {
+      "code": "032640",
+      "name": "LG유플러스",
+      "sector": "기타",
+      "price": 14830,
+      "pct": -0.07,
+      "tr_eok": 220,
+      "score": 57,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 14810,
+      "add_buy_hi": 15350,
+      "stop_ma60": 14820,
+      "breakdown": {
+        "trend": 15.0,
+        "rs": 15.9,
+        "high52": 8.0,
+        "flow": 6.5,
+        "regime": 2.0,
+        "consensus": 21.5
+      },
+      "metrics": {
+        "ma20": 15042.0,
+        "ma60": 14970.8,
+        "ma120": 14858.1,
+        "aligned_full": true,
+        "above_ma60": false,
+        "dist_ma60_pct": -0.94,
+        "disp20_pct": -1.41,
+        "rs20_pct": -6.27,
+        "rs60_pct": 30.28,
+        "dd52_pct": -21.12,
+        "flow_days": 20,
+        "flow_pos_days": 9,
+        "flow_net_eok": -29.1,
+        "op_yoy_pct": 28.8,
+        "eps_yoy_pct": 42.7,
+        "fwd_per": 8.7,
+        "rev_pct": null
+      }
+    },
     "010120": {
       "code": "010120",
       "name": "LS ELECTRIC",
@@ -3401,6 +3445,50 @@
         "rev_pct": 0.0
       }
     },
+    "138040": {
+      "code": "138040",
+      "name": "메리츠금융지주",
+      "sector": "기타",
+      "price": 126700,
+      "pct": 2.01,
+      "tr_eok": 378,
+      "score": 51,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 124600,
+      "add_buy_hi": 129100,
+      "stop_ma60": 126000,
+      "breakdown": {
+        "trend": 13.0,
+        "rs": 16.8,
+        "high52": 8.0,
+        "flow": 17.2,
+        "regime": 2.0,
+        "consensus": 8.0
+      },
+      "metrics": {
+        "ma20": 126500.0,
+        "ma60": 127365.0,
+        "ma120": 123650.0,
+        "aligned_full": false,
+        "above_ma60": false,
+        "dist_ma60_pct": -0.52,
+        "disp20_pct": 0.16,
+        "rs20_pct": -4.44,
+        "rs60_pct": 25.9,
+        "dd52_pct": -15.42,
+        "flow_days": 20,
+        "flow_pos_days": 15,
+        "flow_net_eok": 251.0,
+        "op_yoy_pct": -3.8,
+        "eps_yoy_pct": 6.3,
+        "fwd_per": 9.4,
+        "rev_pct": null
+      }
+    },
     "006400": {
       "code": "006400",
       "name": "삼성SDI",
@@ -3487,6 +3575,94 @@
         "eps_yoy_pct": 146.5,
         "fwd_per": 43.6,
         "rev_pct": -0.09
+      }
+    },
+    "058470": {
+      "code": "058470",
+      "name": "리노공업",
+      "sector": "기타",
+      "price": 54900,
+      "pct": -2.14,
+      "tr_eok": 192,
+      "score": 50,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 51100,
+      "add_buy_hi": 53000,
+      "stop_ma60": 59300,
+      "breakdown": {
+        "trend": 5.0,
+        "rs": 20.5,
+        "high52": 0.0,
+        "flow": 15.5,
+        "regime": 2.0,
+        "consensus": 18.0
+      },
+      "metrics": {
+        "ma20": 51925.0,
+        "ma60": 59990.0,
+        "ma120": 64695.8,
+        "aligned_full": false,
+        "above_ma60": false,
+        "dist_ma60_pct": -8.48,
+        "disp20_pct": 5.73,
+        "rs20_pct": 16.12,
+        "rs60_pct": 6.19,
+        "dd52_pct": -57.44,
+        "flow_days": 20,
+        "flow_pos_days": 12,
+        "flow_net_eok": 404.3,
+        "op_yoy_pct": 16.9,
+        "eps_yoy_pct": 14.9,
+        "fwd_per": 23.9,
+        "rev_pct": null
+      }
+    },
+    "007660": {
+      "code": "007660",
+      "name": "이수페타시스",
+      "sector": "기타",
+      "price": 77700,
+      "pct": -2.02,
+      "tr_eok": 365,
+      "score": 50,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 74400,
+      "add_buy_hi": 77100,
+      "stop_ma60": 88100,
+      "breakdown": {
+        "trend": 5.0,
+        "rs": 16.2,
+        "high52": 0.0,
+        "flow": 13.6,
+        "regime": 2.0,
+        "consensus": 22.0
+      },
+      "metrics": {
+        "ma20": 75580.0,
+        "ma60": 89053.3,
+        "ma120": 94051.7,
+        "aligned_full": false,
+        "above_ma60": false,
+        "dist_ma60_pct": -12.75,
+        "disp20_pct": 2.8,
+        "rs20_pct": 8.36,
+        "rs60_pct": -1.41,
+        "dd52_pct": -52.74,
+        "flow_days": 20,
+        "flow_pos_days": 11,
+        "flow_net_eok": 436.1,
+        "op_yoy_pct": 72.1,
+        "eps_yoy_pct": 64.2,
+        "fwd_per": 21.0,
+        "rev_pct": null
       }
     },
     "032190": {
@@ -4061,6 +4237,50 @@
         "rev_pct": null
       }
     },
+    "403870": {
+      "code": "403870",
+      "name": "HPSP",
+      "sector": "기타",
+      "price": 43150,
+      "pct": -2.6,
+      "tr_eok": 466,
+      "score": 46,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 40550,
+      "add_buy_hi": 42000,
+      "stop_ma60": 45900,
+      "breakdown": {
+        "trend": 9.0,
+        "rs": 19.1,
+        "high52": 0.0,
+        "flow": 4.1,
+        "regime": 2.0,
+        "consensus": 20.5
+      },
+      "metrics": {
+        "ma20": 41172.5,
+        "ma60": 46405.8,
+        "ma120": 45534.6,
+        "aligned_full": false,
+        "above_ma60": false,
+        "dist_ma60_pct": -7.02,
+        "disp20_pct": 4.8,
+        "rs20_pct": 9.23,
+        "rs60_pct": 6.24,
+        "dd52_pct": -53.1,
+        "flow_days": 20,
+        "flow_pos_days": 8,
+        "flow_net_eok": -436.8,
+        "op_yoy_pct": 55.8,
+        "eps_yoy_pct": 60.5,
+        "fwd_per": 30.9,
+        "rev_pct": null
+      }
+    },
     "036930": {
       "code": "036930",
       "name": "주성엔지니어링",
@@ -4457,6 +4677,50 @@
         "rev_pct": null
       }
     },
+    "247540": {
+      "code": "247540",
+      "name": "에코프로비엠",
+      "sector": "기타",
+      "price": 100000,
+      "pct": 0.5,
+      "tr_eok": 323,
+      "score": 42,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "WATCH",
+      "status_label": "○ 관망",
+      "exit_reason": "",
+      "add_buy_lo": 91400,
+      "add_buy_hi": 94700,
+      "stop_ma60": 96500,
+      "breakdown": {
+        "trend": 11.0,
+        "rs": 25.0,
+        "high52": 0.0,
+        "flow": 14.4,
+        "regime": 2.0,
+        "consensus": 3.0
+      },
+      "metrics": {
+        "ma20": 92795.0,
+        "ma60": 97521.7,
+        "ma120": 104334.6,
+        "aligned_full": false,
+        "above_ma60": true,
+        "dist_ma60_pct": 2.54,
+        "disp20_pct": 7.76,
+        "rs20_pct": 17.33,
+        "rs60_pct": 24.46,
+        "dd52_pct": -60.92,
+        "flow_days": 20,
+        "flow_pos_days": 11,
+        "flow_net_eok": 348.5,
+        "op_yoy_pct": -62.7,
+        "eps_yoy_pct": -129.8,
+        "fwd_per": null,
+        "rev_pct": null
+      }
+    },
     "329180": {
       "code": "329180",
       "name": "HD현대중공업",
@@ -4545,6 +4809,50 @@
         "rev_pct": 0.03
       }
     },
+    "141080": {
+      "code": "141080",
+      "name": "리가켐바이오",
+      "sector": "기타",
+      "price": 68200,
+      "pct": 1.79,
+      "tr_eok": 352,
+      "score": 40,
+      "score_delta": null,
+      "profile": "v1_price_flow",
+      "status": "WATCH",
+      "status_label": "○ 관망",
+      "exit_reason": "",
+      "add_buy_lo": 63400,
+      "add_buy_hi": 65700,
+      "stop_ma60": 65500,
+      "breakdown": {
+        "trend": 11.0,
+        "rs": 22.3,
+        "high52": 0.0,
+        "flow": 5.1,
+        "regime": 2.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma20": 64400.0,
+        "ma60": 66260.0,
+        "ma120": 85615.0,
+        "aligned_full": false,
+        "above_ma60": true,
+        "dist_ma60_pct": 2.93,
+        "disp20_pct": 5.9,
+        "rs20_pct": 26.84,
+        "rs60_pct": 11.79,
+        "dd52_pct": -69.69,
+        "flow_days": 20,
+        "flow_pos_days": 8,
+        "flow_net_eok": -113.4,
+        "op_yoy_pct": null,
+        "eps_yoy_pct": null,
+        "fwd_per": null,
+        "rev_pct": null
+      }
+    },
     "402340": {
       "code": "402340",
       "name": "SK스퀘어",
@@ -4630,6 +4938,50 @@
         "op_yoy_pct": null,
         "eps_yoy_pct": 11.3,
         "fwd_per": 5.9,
+        "rev_pct": null
+      }
+    },
+    "000100": {
+      "code": "000100",
+      "name": "유한양행",
+      "sector": "기타",
+      "price": 75100,
+      "pct": 0.0,
+      "tr_eok": 155,
+      "score": 37,
+      "score_delta": null,
+      "profile": "v2_consensus",
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 이탈",
+      "add_buy_lo": 77500,
+      "add_buy_hi": 80300,
+      "stop_ma60": 77500,
+      "breakdown": {
+        "trend": 12.0,
+        "rs": 13.2,
+        "high52": 2.0,
+        "flow": 2.7,
+        "regime": 2.0,
+        "consensus": 13.0
+      },
+      "metrics": {
+        "ma20": 78715.0,
+        "ma60": 78326.7,
+        "ma120": 77302.5,
+        "aligned_full": true,
+        "above_ma60": false,
+        "dist_ma60_pct": -4.12,
+        "disp20_pct": -4.59,
+        "rs20_pct": -11.66,
+        "rs60_pct": 27.16,
+        "dd52_pct": -36.09,
+        "flow_days": 20,
+        "flow_pos_days": 7,
+        "flow_net_eok": -187.4,
+        "op_yoy_pct": 31.8,
+        "eps_yoy_pct": -15.6,
+        "fwd_per": 37.1,
         "rev_pct": null
       }
     },
@@ -5469,50 +5821,6 @@
         "rev_pct": 0.0
       }
     },
-    "298540": {
-      "code": "298540",
-      "name": "더네이쳐홀딩스",
-      "sector": "기타",
-      "price": 4870,
-      "pct": -4.51,
-      "tr_eok": 2,
-      "score": 22,
-      "score_delta": 0,
-      "profile": "v1_price_flow",
-      "status": "EXIT",
-      "status_label": "▼ 추세 이탈",
-      "exit_reason": "60일선 이탈",
-      "add_buy_lo": 5140,
-      "add_buy_hi": 5340,
-      "stop_ma60": 5870,
-      "breakdown": {
-        "trend": 0.0,
-        "rs": 6.7,
-        "high52": 0.0,
-        "flow": 13.3,
-        "regime": 2.0,
-        "consensus": null
-      },
-      "metrics": {
-        "ma20": 5225.5,
-        "ma60": 5935.8,
-        "ma120": 6222.7,
-        "aligned_full": false,
-        "above_ma60": false,
-        "dist_ma60_pct": -17.96,
-        "disp20_pct": -6.8,
-        "rs20_pct": -19.03,
-        "rs60_pct": 0.47,
-        "dd52_pct": -48.19,
-        "flow_days": 20,
-        "flow_pos_days": 14,
-        "flow_net_eok": 1.7,
-        "op_yoy_pct": null,
-        "eps_yoy_pct": null,
-        "fwd_per": null,
-        "rev_pct": null
-      }
-    },
     "035420": {
       "code": "035420",
       "name": "NAVER",
@@ -5559,82 +5867,75 @@
     }
   },
   "event_history": {
-    "dividend_samsung_2026": {
+    "kr_yearend_div_2026": {
       "is_recurring": true,
-      "avg_ret_pct": 4.85,
-      "win_cnt": 2,
-      "total_cnt": 4,
-      "window": "2025-12-01~12-28"
+      "avg_ret_pct": 2.43,
+      "win_cnt": 4,
+      "total_cnt": 5,
+      "window": "2025-11-28~12-25"
     },
-    "dividend_hyundai_2026": {
+    "ces_global_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 12.38,
-      "win_cnt": 1,
-      "total_cnt": 1,
-      "window": "2025-12-01~12-28"
-    },
-    "ces_2027_samsung": {
-      "is_recurring": true,
-      "avg_ret_pct": 5.38,
+      "avg_ret_pct": 6.35,
       "win_cnt": 3,
       "total_cnt": 4,
-      "window": "2025-12-08~01-04"
+      "window": "2025-12-07~01-03"
     },
-    "jpm_conf_2027": {
+    "jpm_healthcare_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 9.79,
+      "avg_ret_pct": 8.2,
       "win_cnt": 3,
-      "total_cnt": 3,
+      "total_cnt": 4,
       "window": "2025-12-12~01-08"
     },
-    "thenature_buyback": {
+    "kr_q4_shareholder_2027": {
       "is_recurring": true,
-      "avg_ret_pct": -8.64,
-      "win_cnt": 0,
-      "total_cnt": 1,
-      "window": "2025-12-16~01-12"
+      "avg_ret_pct": 28.67,
+      "win_cnt": 4,
+      "total_cnt": 4,
+      "window": "2025-12-30~01-26"
     },
-    "BTS-GOVAN-CONCERT-2027": {
-      "is_recurring": false,
-      "avg_ret_pct": 22.93,
-      "win_cnt": 2,
-      "total_cnt": 2,
-      "window": "2026-01-16~02-12"
-    },
-    "IPO-MUSINSA-2027": {
-      "is_recurring": false,
-      "avg_ret_pct": 12.55,
-      "win_cnt": 2,
-      "total_cnt": 2,
-      "window": "2026-01-16~02-12"
-    },
-    "mwc_2027_sk": {
+    "semicon_korea_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 15.46,
-      "win_cnt": 2,
-      "total_cnt": 2,
+      "avg_ret_pct": 16.86,
+      "win_cnt": 3,
+      "total_cnt": 4,
+      "window": "2026-01-18~02-14"
+    },
+    "mwc_barcelona_2027": {
+      "is_recurring": true,
+      "avg_ret_pct": 18.55,
+      "win_cnt": 4,
+      "total_cnt": 4,
       "window": "2026-01-30~02-26"
     },
-    "INTERBATTERY-2027": {
+    "interbattery_kr_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 2.62,
-      "win_cnt": 1,
-      "total_cnt": 3,
+      "avg_ret_pct": 2.5,
+      "win_cnt": 2,
+      "total_cnt": 4,
       "window": "2026-02-08~03-07"
     },
-    "gtc_2027_ai": {
+    "nvidia_gtc_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 5.68,
-      "win_cnt": 1,
-      "total_cnt": 1,
+      "avg_ret_pct": 16.35,
+      "win_cnt": 3,
+      "total_cnt": 4,
       "window": "2026-02-13~03-12"
     },
-    "ROBOTICS-AUTOMATION-SHOW-2027": {
+    "kr_agm_season_2027": {
       "is_recurring": true,
-      "avg_ret_pct": 5.99,
-      "win_cnt": 2,
-      "total_cnt": 3,
-      "window": "2026-02-15~03-14"
+      "avg_ret_pct": -13.21,
+      "win_cnt": 0,
+      "total_cnt": 4,
+      "window": "2026-02-23~03-22"
+    },
+    "aacr_oncology_2027": {
+      "is_recurring": true,
+      "avg_ret_pct": -4.83,
+      "win_cnt": 1,
+      "total_cnt": 4,
+      "window": "2026-03-03~03-30"
     }
   }
 }
