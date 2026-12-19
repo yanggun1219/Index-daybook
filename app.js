@@ -4392,6 +4392,96 @@ function evalEventStatus(dDay, matchedStocks) {
   return { label: '○ 바닥 관찰', tone: 'neutral', tip: '60일선 회복 또는 수급 유입 확인 후 매집 권장' };
 }
 
+function scoreEventCard(ev, dDay, matchedStocks, histStat) {
+  const valid = (matchedStocks || []).filter(Boolean);
+  // 1) 과거 동일 시기 수익률 (30점)
+  let histPts = 15;
+  let histText = '과거 이력 집계 전';
+  if (histStat && histStat.total_cnt > 0 && histStat.avg_ret_pct !== null && histStat.avg_ret_pct !== undefined) {
+    const r = Number(histStat.avg_ret_pct);
+    if (histStat.is_recurring) {
+      if (r <= -10) histPts = 0;
+      else if (r <= 0) histPts = 15 + r * 1.5;
+      else if (r <= 10) histPts = 15 + r * 1.2;
+      else histPts = Math.min(30, 27 + (r - 10) * 0.6);
+      histText = `작년 D-30→D-3 ${fmtSigned(r, '%')} (${histStat.win_cnt}/${histStat.total_cnt}상승)`;
+    } else {
+      histPts = Math.max(12, Math.min(18, 15 + r * 0.25));
+      histText = `단발성(중립 · 동월 ${fmtSigned(r, '%')})`;
+    }
+  } else if (histStat && !histStat.is_recurring) {
+    histPts = 15;
+    histText = '단발성(중립)';
+  }
+
+  // 2) 대장주 추세·수급 힘 (35점)
+  const leader = valid.length
+    ? [...valid].sort((a, b) => Number(b.score || 0) - Number(a.score || 0))[0]
+    : null;
+  let leaderPts = 8;
+  if (leader) {
+    const sc = Number(leader.score || 0);
+    const fl = Number(leader.breakdown?.flow || 0);
+    const scPart = Math.min(25, Math.max(0, (sc - 25) * (25 / 60)));
+    const flPart = Math.min(10, Math.max(0, fl * 0.5));
+    leaderPts = scPart + flPart;
+    if (leader.status === 'EXIT' || leader.metrics?.above_ma60 === false) {
+      leaderPts = Math.max(2, leaderPts - 6);
+    }
+  }
+
+  // 3) 선취매 타이밍(D-Day) & 과열 여유 (20점)
+  let dPts = 0;
+  if (dDay !== null && dDay >= 0) {
+    if (dDay >= 15 && dDay <= 35) dPts = 10;
+    else if ((dDay >= 8 && dDay < 15) || (dDay > 35 && dDay <= 60)) dPts = 7;
+    else if (dDay > 60) dPts = 4;
+    else dPts = 2; // D-0 ~ D-7 재료 임박
+  }
+  let dispPts = 5;
+  if (leader) {
+    const dp = Number(leader.metrics?.disp20_pct || 0);
+    if (dp >= -4 && dp <= 5) dispPts = 10;
+    else if ((dp > 5 && dp <= 9) || (dp >= -8 && dp < -4)) dispPts = 7;
+    else if (dp > 9 && dp <= 12) dispPts = 4;
+    else dispPts = 1;
+  }
+  const timingPts = dPts + dispPts;
+
+  // 4) 기대 손익비 R:R (15점)
+  let rrPts = 5;
+  let rrVal = null;
+  if (leader && Number(leader.price || 0) > 0 && Number(leader.stop_ma60 || 0) > 0) {
+    const px = Number(leader.price);
+    const stop = Number(leader.stop_ma60);
+    if (leader.metrics?.above_ma60 === false || px <= stop) {
+      rrPts = 2;
+      rrVal = 0.5;
+    } else {
+      const stopPct = Math.max(2.0, ((px - stop) / px) * 100.0);
+      const dd52 = Math.abs(Number(leader.metrics?.dd52_pct || 0));
+      const upsidePct = Math.min(25.0, Math.max(8.0, dd52 * 0.8 + 4.0));
+      rrVal = Number((upsidePct / stopPct).toFixed(1));
+      if (rrVal >= 3.0) rrPts = 15;
+      else if (rrVal >= 2.0) rrPts = 11 + (rrVal - 2.0) * 4;
+      else if (rrVal >= 1.0) rrPts = 6 + (rrVal - 1.0) * 5;
+      else rrPts = 2;
+    }
+  }
+
+  const total = Math.max(0, Math.min(100, Math.round(histPts + leaderPts + timingPts + rrPts)));
+  const summaryParts = [histText];
+  if (leader) summaryParts.push(`대장주 ${leader.score}점`);
+  if (rrVal !== null) summaryParts.push(`손익비 ${rrVal}`);
+  return {
+    total,
+    histText,
+    leaderScore: leader ? leader.score : null,
+    rrVal,
+    line: summaryParts.join(' · '),
+  };
+}
+
 function renderSwingView() {
   const box = document.getElementById('swing-view');
   if (!box) return;
@@ -4592,12 +4682,25 @@ function renderSwingView() {
       seenEvIds.add(eid);
       combinedList.push({ ...ev, _pinned: false });
     });
+    const byCodeMap = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
+    const evHistMap = (state.swingData && state.swingData.event_history) ? state.swingData.event_history : {};
+    const evSortMode = state.eventSortMode || 'SCORE';
+    combinedList.forEach(ev => {
+      const dd = calcDDay(ev.event_date);
+      const sts = (Array.isArray(ev.stocks) ? ev.stocks : []).map(s => byCodeMap[String(s.code)]);
+      ev._dDay = dd;
+      ev._matched = sts;
+      ev._evScoreObj = scoreEventCard(ev, dd, sts, evHistMap[String(ev.id)]);
+    });
     const merged = combinedList.sort((a, b) => {
       if (Boolean(a._pinned) !== Boolean(b._pinned)) return a._pinned ? -1 : 1;
+      if (evSortMode === 'SCORE') {
+        const diff = (b._evScoreObj?.total || 0) - (a._evScoreObj?.total || 0);
+        if (diff !== 0) return diff;
+      }
       return String(a.event_date || '9999').localeCompare(String(b.event_date || '9999'));
     });
     box._renderedEventsMap = new Map(merged.map(e => [String(e.id), e]));
-    const byCode = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
 
     html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-center justify-between gap-2">
@@ -4608,7 +4711,13 @@ function renderSwingView() {
         </div>
         <button id="btn-event-form-toggle" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0" style="background:${d ? '#F8FAFC' : '#111827'}; color:${d ? '#0F172A' : '#FFFFFF'};">${state.eventFormOpen ? '닫기' : '+ 이벤트 추가'}</button>
       </div>
-      ${state.eventsData?.updated_kst ? `<div class="text-[10px] font-bold opacity-55">AI 자동 수집 갱신: ${escHoldHtml(state.eventsData.updated_kst)}</div>` : ''}
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-xl" style="${tileStyle}">
+          <button type="button" data-ev-sort="SCORE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'SCORE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'SCORE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">🏆 수익기대순</button>
+          <button type="button" data-ev-sort="DATE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'DATE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'DATE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">📅 일정순</button>
+        </div>
+        ${state.eventsData?.updated_kst ? `<div class="text-[10px] font-bold opacity-55">AI 갱신: ${escHoldHtml(state.eventsData.updated_kst)}</div>` : ''}
+      </div>
       ${state.eventFormOpen ? `
         <form id="user-event-form" class="space-y-2 pt-2 border-t" style="border-color:${c.border};">
           <input id="ev-in-title" type="text" required placeholder="이벤트명 (예: 삼성전자 주주환원책 발표, ○○게임 신작)" class="w-full px-3 py-2 rounded-xl text-xs font-bold outline-none" style="${tileStyle} color:${c.text};" />
@@ -4633,12 +4742,13 @@ function renderSwingView() {
     if (!merged.length) {
       html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">등록된 이벤트가 없습니다. 위 <b>+ 이벤트 추가</b>로 관심 일정을 등록하거나 주간 Gemini 수집을 실행해 주세요.</div>`;
     } else {
-      merged.forEach(ev => {
-        const dDay = calcDDay(ev.event_date);
+      merged.forEach((ev, evIdx) => {
+        const dDay = ev._dDay !== undefined ? ev._dDay : calcDDay(ev.event_date);
         const dLabel = dDay === null ? '미정' : (dDay === 0 ? 'D-Day' : (dDay > 0 ? `D-${dDay}` : `D+${Math.abs(dDay)}`));
         const stList = Array.isArray(ev.stocks) ? ev.stocks : [];
-        const matched = stList.map(s => byCode[String(s.code)]);
+        const matched = ev._matched || stList.map(s => byCode[String(s.code)]);
         const evSt = evalEventStatus(dDay, matched);
+        const evSc = ev._evScoreObj || { total: 0, line: '' };
         const bgMap = {
           good: d ? '#064E3B' : '#DCFCE7',
           warn: d ? '#78350F' : '#FEF3C7',
@@ -4661,6 +4771,7 @@ function renderSwingView() {
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-black opacity-55 tabular">#${evIdx + 1}</span>
                 ${isPinned ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? 'rgba(16,185,129,0.22)' : '#D1FAE5'}; color:${d ? '#6EE7B7' : '#065F46'};">📌 고정됨</span>` : ''}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${bgMap[evSt.tone]}; color:${fgMap[evSt.tone]};">${evSt.label}</span>
                 <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
@@ -4669,12 +4780,15 @@ function renderSwingView() {
               <div class="text-[14.5px] font-black mt-1 leading-snug">${escHoldHtml(ev.title)}</div>
             </div>
             <div class="text-right shrink-0">
-              <div class="text-base font-black tabular">${dLabel}</div>
-              <div class="text-[10px] font-bold opacity-55 tabular">${escHoldHtml(ev.event_date || '')}</div>
+              <div class="text-base font-black tabular leading-none">${evSc.total}점</div>
+              <div class="text-[11px] font-extrabold tabular mt-1">${dLabel} <span class="text-[9.5px] font-bold opacity-55">(${escHoldHtml(ev.event_date || '')})</span></div>
             </div>
           </div>
           ${ev.summary ? `<div class="text-[11px] font-semibold opacity-75 leading-relaxed">${escHoldHtml(ev.summary)}</div>` : ''}
-          <div class="text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl" style="${tileStyle}">💡 ${escHoldHtml(evSt.tip)}</div>
+          <div class="text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl space-y-0.5" style="${tileStyle}">
+            <div>💡 ${escHoldHtml(evSt.tip)}</div>
+            ${evSc.line ? `<div class="text-[10px] font-extrabold opacity-75 tabular">📊 ${escHoldHtml(evSc.line)}</div>` : ''}
+          </div>
           <div class="flex flex-wrap gap-1.5">
             ${stList.map(s => {
               const sw = byCode[String(s.code)];
@@ -4805,6 +4919,12 @@ function renderSwingView() {
       renderSwingView();
     });
   }
+  box.querySelectorAll('[data-ev-sort]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.eventSortMode = btn.dataset.evSort || 'SCORE';
+      renderSwingView();
+    });
+  });
   box.querySelectorAll('[data-ev-pin]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = String(btn.dataset.evPin || '');
