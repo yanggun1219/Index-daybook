@@ -240,6 +240,89 @@ def load_event_codes(events_path: Path):
     return codes
 
 
+
+RECURRING_CATS = {"전시·컨퍼런스", "바이오·학회", "주주환원"}
+RECURRING_TITLE_RE = re.compile(
+    r"(CES|MWC|GTC|JP모건|ASCO|AACR|ESMO|결산|배당|주주환원|정기|컨퍼런스|박람회|전시)",
+    re.IGNORECASE,
+)
+
+
+def _find_close_on_or_before(rows, target_yyyymmdd: str):
+    """rows: [(dt, o, h, l, c, v), ...] 오름차순에서 target_yyyymmdd 이하 가장 가까운 종가 반환"""
+    found = None
+    for r in rows:
+        dt = str(r[0])
+        if dt <= target_yyyymmdd:
+            found = r[4]
+        else:
+            break
+    return found
+
+
+def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
+    """events.json 각 이벤트의 작년 동일 시기(D-30 -> D-3) 실제 수익률을 네이버 일봉으로 계산"""
+    if not events_path.is_file():
+        return {}
+    try:
+        data = json.loads(events_path.read_text(encoding="utf-8"))
+        events = data.get("events") or []
+    except Exception:
+        return {}
+
+    out = {}
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip()
+        dt_str = str(ev.get("event_date") or "").strip()
+        if not eid or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_str):
+            continue
+        try:
+            ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
+        except Exception:
+            continue
+        # 1년 전 동일 날짜 기준 D-30 -> D-3
+        prev_ev_dt = ev_dt - timedelta(days=365)
+        start_ymd = (prev_ev_dt - timedelta(days=30)).strftime("%Y%m%d")
+        end_ymd = (prev_ev_dt - timedelta(days=3)).strftime("%Y%m%d")
+
+        cat = str(ev.get("category") or "")
+        title = str(ev.get("title") or "")
+        is_recurring = (cat in RECURRING_CATS) or bool(RECURRING_TITLE_RE.search(title))
+
+        rets = []
+        for st in (ev.get("stocks") or []):
+            code = str(st.get("code") or "").strip()
+            rows = rows_by_code.get(code)
+            if not rows:
+                continue
+            c0 = _find_close_on_or_before(rows, start_ymd)
+            c1 = _find_close_on_or_before(rows, end_ymd)
+            if c0 and c1 and c0 > 0:
+                rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+
+        if rets:
+            avg_ret = round(sum(rets) / len(rets), 2)
+            win_cnt = sum(1 for x in rets if x > 0)
+            out[eid] = {
+                "is_recurring": is_recurring,
+                "avg_ret_pct": avg_ret,
+                "win_cnt": win_cnt,
+                "total_cnt": len(rets),
+                "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+            }
+        else:
+            out[eid] = {
+                "is_recurring": is_recurring,
+                "avg_ret_pct": None,
+                "win_cnt": 0,
+                "total_cnt": 0,
+                "window": None,
+            }
+    return out
+
+
 def main():
     out_path = Path(os.environ.get("SWING_OUT_PATH", "swing.json"))
     hist_path = Path(os.environ.get("SWING_CONSENSUS_HIST_PATH", "swing_consensus_hist.json"))
@@ -263,7 +346,7 @@ def main():
             prev_cons_map = {}
 
     print("[1/3] Fetching KODEX 200 (069500) benchmark & liquid KR universe...")
-    bench_rows = fetch_daily_rows("069500", days_back=430)
+    bench_rows = fetch_daily_rows("069500", days_back=465)
     if len(bench_rows) < 65:
         print("[WARN] Benchmark rows insufficient — keeping existing swing.json")
         return
@@ -296,7 +379,7 @@ def main():
     def _process(item):
         code = item["code"]
         try:
-            rows = fetch_daily_rows(code, days_back=430)
+            rows = fetch_daily_rows(code, days_back=465)
             if len(rows) < 65:
                 return None
             flow_rows = fetch_flow_20d(code)
@@ -315,20 +398,22 @@ def main():
                 prev_score=prev_scores.get(code),
                 prev_consensus=prev_cons_map.get(code),
             )
-            return res, consensus
+            return res, consensus, rows
         except Exception:
             return None
 
     scored = []
+    rows_by_code = {}
     with ThreadPoolExecutor(max_workers=8) as pool:
         futs = [pool.submit(_process, c) for c in candidates]
         for f in as_completed(futs):
             out = f.result()
             if not out:
                 continue
-            res, cons = out
+            res, cons, rows = out
             if res:
                 scored.append(res)
+                rows_by_code[res["code"]] = rows
             if res and cons:
                 new_cons_map[res["code"]] = cons
 
@@ -354,6 +439,7 @@ def main():
         "scanned_count": len(scored),
         "items": scored[:40],
         "by_code": by_code,
+        "event_history": compute_event_history_map(events_path, rows_by_code),
     }
 
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
