@@ -1,5 +1,5 @@
 {
-  "updated_kst": "2026-12-19 16:15 KST",
+  "updated_kst": "2026-12-20 01:47 KST",
   "mode": "fact_4source",
   "counts": {
     "official": 10,
@@ -68,6 +68,21 @@
         {
           "code": "277810",
           "name": "레인보우로보틱스"
+        },
+        {
+          "code": "NVDA",
+          "name": "엔비디아",
+          "market": "US"
+        },
+        {
+          "code": "AMD",
+          "name": "AMD",
+          "market": "US"
+        },
+        {
+          "code": "QCOM",
+          "name": "퀄컴",
+          "market": "US"
         }
       ]
     },
@@ -97,6 +112,21 @@
         {
           "code": "196170",
           "name": "알테오젠"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "AMGN",
+          "name": "암젠",
+          "market": "US"
+        },
+        {
+          "code": "VRTX",
+          "name": "버텍스",
+          "market": "US"
         }
       ]
     },
@@ -184,6 +214,16 @@
         {
           "code": "005930",
           "name": "삼성전자"
+        },
+        {
+          "code": "QCOM",
+          "name": "퀄컴",
+          "market": "US"
+        },
+        {
+          "code": "AVGO",
+          "name": "브로드컴",
+          "market": "US"
         }
       ]
     },
@@ -242,6 +282,21 @@
         {
           "code": "267260",
           "name": "HD현대일렉트릭"
+        },
+        {
+          "code": "NVDA",
+          "name": "엔비디아",
+          "market": "US"
+        },
+        {
+          "code": "AVGO",
+          "name": "브로드컴",
+          "market": "US"
+        },
+        {
+          "code": "VRT",
+          "name": "버티브",
+          "market": "US"
         }
       ]
     },
@@ -300,6 +355,21 @@
         {
           "code": "298380",
           "name": "에이비엘바이오"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        },
+        {
+          "code": "MRK",
+          "name": "머크",
+          "market": "US"
+        },
+        {
+          "code": "REGN",
+          "name": "리제네론",
+          "market": "US"
         }
       ]
     }
