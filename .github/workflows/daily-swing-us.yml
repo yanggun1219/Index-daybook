@@ -1,0 +1,40 @@
+name: Daily US Swing Scoreboard (Tue-Sat 07:30 KST)
+
+on:
+  schedule:
+    - cron: '30 22 * * 1-5' # 월~금 22:30 UTC = 화~토 07:30 KST (미국 장 마감 후)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  swing-us-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run US Swing Scoreboard Scanner
+        env:
+          SWING_US_OUT_PATH: swing_us.json
+          EVENTS_IN_PATH: events.json
+        run: python3 scanner/scan_us_swing.py
+
+      - name: Commit and push swing_us.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add swing_us.json 2>/dev/null || true
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: update daily US swing scoreboard ($(date -u +'%Y-%m-%d'))"
+            git pull --rebase origin main || true
+            git push
+          fi
