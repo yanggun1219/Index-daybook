@@ -4318,6 +4318,22 @@ function saveUserEvents(arr) {
   safeWrite(USER_EVENTS_KEY, JSON.stringify(Array.isArray(arr) ? arr : []));
 }
 
+const PINNED_EVENTS_KEY = 'daybook_v11_pinned_events';
+
+function loadPinnedEvents() {
+  try {
+    const raw = safeRead(PINNED_EVENTS_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function savePinnedEvents(obj) {
+  safeWrite(PINNED_EVENTS_KEY, JSON.stringify(obj && typeof obj === 'object' ? obj : {}));
+}
+
 async function fetchSwingData(force = false) {
   if (state.swingLoading) return;
   if (!force && state.swingData) return;
@@ -4544,7 +4560,43 @@ function renderSwingView() {
   } else {
     const aiEvents = Array.isArray(state.eventsData?.events) ? state.eventsData.events : [];
     const userEvents = loadUserEvents();
-    const merged = [...userEvents, ...aiEvents].sort((a, b) => String(a.event_date || '9999').localeCompare(String(b.event_date || '9999')));
+    const pinnedMap = loadPinnedEvents();
+    const liveMap = new Map();
+    [...userEvents, ...aiEvents].forEach(ev => {
+      if (ev && ev.id) liveMap.set(String(ev.id), ev);
+    });
+    const combinedList = [];
+    const seenEvIds = new Set();
+    // 1) Pinned events first (preserved even if AI drops them on next weekly run)
+    Object.keys(pinnedMap).forEach(pid => {
+      const snap = pinnedMap[pid];
+      if (!snap || typeof snap !== 'object') return;
+      const live = liveMap.get(pid);
+      // Merge stocks union if live version still exists
+      const stMerged = [];
+      const seenSt = new Set();
+      [...(Array.isArray(snap.stocks) ? snap.stocks : []), ...(Array.isArray(live?.stocks) ? live.stocks : [])].forEach(st => {
+        const sc = String(st?.code || '');
+        if (!sc || seenSt.has(sc)) return;
+        seenSt.add(sc);
+        stMerged.push({ code: sc, name: st.name || sc });
+      });
+      combinedList.push({ ...(live || {}), ...snap, id: pid, stocks: stMerged, _pinned: true });
+      seenEvIds.add(pid);
+    });
+    // 2) Remaining unpinned events
+    [...userEvents, ...aiEvents].forEach(ev => {
+      if (!ev || !ev.id) return;
+      const eid = String(ev.id);
+      if (seenEvIds.has(eid)) return;
+      seenEvIds.add(eid);
+      combinedList.push({ ...ev, _pinned: false });
+    });
+    const merged = combinedList.sort((a, b) => {
+      if (Boolean(a._pinned) !== Boolean(b._pinned)) return a._pinned ? -1 : 1;
+      return String(a.event_date || '9999').localeCompare(String(b.event_date || '9999'));
+    });
+    box._renderedEventsMap = new Map(merged.map(e => [String(e.id), e]));
     const byCode = (state.swingData && state.swingData.by_code) ? state.swingData.by_code : {};
 
     html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
@@ -4600,11 +4652,16 @@ function renderSwingView() {
           neutral: d ? '#A5B4FC' : '#4338CA',
         };
         const isUser = ev.source_type === 'user_local';
+        const isPinned = Boolean(ev._pinned);
+        const evCardStyle = isPinned
+          ? `background-color:${c.card}; border:1.5px solid ${d ? '#34D399' : '#059669'};`
+          : cardStyle;
 
-        html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
+        html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${evCardStyle}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
+                ${isPinned ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? 'rgba(16,185,129,0.22)' : '#D1FAE5'}; color:${d ? '#6EE7B7' : '#065F46'};">📌 고정됨</span>` : ''}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${bgMap[evSt.tone]}; color:${fgMap[evSt.tone]};">${evSt.label}</span>
                 <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
                 <span class="text-[9.5px] font-bold opacity-55">${isUser ? '[직접 등록]' : '[AI 수집 · 추정]'}</span>
@@ -4657,7 +4714,10 @@ function renderSwingView() {
               return { tier, score: sw ? Number(sw.score || 0) : -1, html: `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${btnStyle}">${icon}${escHoldHtml(nm)}${metaTxt} →</button>` };
             }).sort((a, b) => (a.tier - b.tier) || (b.score - a.score)).map(x => x.html).join('')}
           </div>
-          ${isUser ? `<div class="flex justify-end"><button type="button" data-ev-del="${escHoldHtml(ev.id)}" class="text-[10.5px] font-bold opacity-60">삭제</button></div>` : ''}
+          <div class="flex items-center justify-end gap-2 pt-0.5">
+            <button type="button" data-ev-pin="${escHoldHtml(ev.id)}" class="px-2.5 py-1 rounded-xl text-[10.5px] font-black" style="${isPinned ? (d ? 'background:rgba(16,185,129,0.18); border:1px solid #34D399; color:#A7F3D0;' : 'background:#ECFDF5; border:1px solid #059669; color:#065F46;') : tileStyle}">${isPinned ? '📌 고정 해제' : '📌 매집 고정'}</button>
+            ${isUser ? `<button type="button" data-ev-del="${escHoldHtml(ev.id)}" class="px-2 py-1 rounded-xl text-[10.5px] font-bold opacity-60" style="${tileStyle}">삭제</button>` : ''}
+          </div>
         </div>`;
       });
     }
@@ -4745,10 +4805,33 @@ function renderSwingView() {
       renderSwingView();
     });
   }
+  box.querySelectorAll('[data-ev-pin]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = String(btn.dataset.evPin || '');
+      if (!id) return;
+      const pinned = loadPinnedEvents();
+      if (pinned[id]) {
+        delete pinned[id];
+        savePinnedEvents(pinned);
+        showToast('이벤트 고정을 해제했어요');
+      } else {
+        const srcEv = box._renderedEventsMap?.get(id);
+        if (srcEv) {
+          const { _pinned, ...cleanEv } = srcEv;
+          pinned[id] = cleanEv;
+          savePinnedEvents(pinned);
+          showToast('📌 상단에 고정됐어요 (다음 수집 때도 유지)');
+        }
+      }
+      renderSwingView();
+    });
+  });
   box.querySelectorAll('[data-ev-del]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.evDel;
       saveUserEvents(loadUserEvents().filter(x => x.id !== id));
+      const pinned = loadPinnedEvents();
+      if (pinned[id]) { delete pinned[id]; savePinnedEvents(pinned); }
       renderSwingView();
     });
   });
