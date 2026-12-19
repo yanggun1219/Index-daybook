@@ -1,5 +1,5 @@
 {
-  "updated_kst": "2026-12-19 13:32 KST",
+  "updated_kst": "2026-12-19 13:51 KST",
   "events": [
     {
       "id": "dividend_samsung_2026",
@@ -7,13 +7,25 @@
       "category": "주주환원",
       "event_date": "2026-12-31",
       "date_note": "확정",
-      "summary": "연말 결산 배당 및 주주환원 정책에 따른 권리주주 확정",
+      "summary": "연말 결산 배당금 수령을 위한 주요 금융 및 고배당 대형주의 주주환원 모멘텀",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
           "code": "005930",
           "name": "삼성전자"
+        },
+        {
+          "code": "032830",
+          "name": "삼성생명"
+        },
+        {
+          "code": "000810",
+          "name": "삼성화재"
+        },
+        {
+          "code": "323410",
+          "name": "카카오뱅크"
         }
       ]
     },
@@ -46,6 +58,18 @@
         {
           "code": "005930",
           "name": "삼성전자"
+        },
+        {
+          "code": "066570",
+          "name": "LG전자"
+        },
+        {
+          "code": "018260",
+          "name": "삼성에스디에스"
+        },
+        {
+          "code": "307950",
+          "name": "현대오토에버"
         }
       ]
     },
@@ -62,6 +86,14 @@
         {
           "code": "128940",
           "name": "한미약품"
+        },
+        {
+          "code": "207940",
+          "name": "삼성바이오로직스"
+        },
+        {
+          "code": "068270",
+          "name": "셀트리온"
         }
       ]
     },
@@ -82,18 +114,86 @@
       ]
     },
     {
+      "id": "BTS-GOVAN-CONCERT-2027",
+      "title": "BTS 광화문 컴백 공연 및 대형 투어",
+      "category": "신작·컴백",
+      "event_date": "2027-02-15",
+      "date_note": "2027년 1분기 중순 추정",
+      "summary": "방탄소년단(BTS) 완전체 컴백 및 광화문 대형 공연 승인에 따른 K-POP 엔터 모멘텀",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        {
+          "code": "034730",
+          "name": "SK"
+        },
+        {
+          "code": "090430",
+          "name": "아모레퍼시픽"
+        }
+      ]
+    },
+    {
+      "id": "IPO-MUSINSA-2027",
+      "title": "무신사 등 코스피 대형 IPO 상장 추진",
+      "category": "IPO",
+      "event_date": "2027-02-15",
+      "date_note": "2027년 1분기 예비심사 신청 추정",
+      "summary": "하반기 IPO 침체를 딛고 무신사 등 대형 유니콘 기업의 코스피 상장 준비 본격화",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        {
+          "code": "003550",
+          "name": "LG"
+        },
+        {
+          "code": "028260",
+          "name": "삼성물산"
+        }
+      ]
+    },
+    {
       "id": "mwc_2027_sk",
       "title": "MWC 2027 (모바일 월드콩글레스)",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-01",
       "date_note": "추정 (2027년 3월 초 개최)",
-      "summary": "세계 최대 모바일 전시회 MWC 2027에서 통신 및 모바일 AI 기술 공개",
+      "summary": "5G/6G 통신 네트워크, 차세대 디바이스 및 AI 서비스 관련 모바일 신기술 공개",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
           "code": "017670",
           "name": "SK텔레콤"
+        },
+        {
+          "code": "272210",
+          "name": "한화시스템"
+        }
+      ]
+    },
+    {
+      "id": "INTERBATTERY-2027",
+      "title": "인터배터리 2027 개최",
+      "category": "전시·컨퍼런스",
+      "event_date": "2027-03-10",
+      "date_note": "매년 3월 초 정기 개최 이벤트",
+      "summary": "국내 최대 2차전지 산업 전시회로 차세대 배터리 및 소재 신기술 공개 기대",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        {
+          "code": "373220",
+          "name": "LG에너지솔루션"
+        },
+        {
+          "code": "006400",
+          "name": "삼성SDI"
+        },
+        {
+          "code": "003670",
+          "name": "포스코퓨처엠"
         }
       ]
     },
@@ -110,6 +210,30 @@
         {
           "code": "000660",
           "name": "SK하이닉스"
+        }
+      ]
+    },
+    {
+      "id": "ROBOTICS-AUTOMATION-SHOW-2027",
+      "title": "2027 스마트공장·자동화산업전 및 로보틱스 컨퍼런스",
+      "category": "전시·컨퍼런스",
+      "event_date": "2027-03-17",
+      "date_note": "매년 3월 중순 정기 개최 이벤트",
+      "summary": "산업용 로봇, 협동로봇 및 스마트 팩토리 신기술 공개에 따른 로봇/부품주 부각",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
+        {
+          "code": "277810",
+          "name": "레인보우로보틱스"
+        },
+        {
+          "code": "010120",
+          "name": "LS ELECTRIC"
+        },
+        {
+          "code": "012330",
+          "name": "현대모비스"
         }
       ]
     }
