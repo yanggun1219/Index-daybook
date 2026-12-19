@@ -1,0 +1,570 @@
+{
+  "schema_version": 2,
+  "last_synced_kst": "2026-12-19 16:00 KST",
+  "events": [
+    {
+      "id": "kr_yearend_div",
+      "title": "연말 결산 배당 기준일 · 주주환원 시즌",
+      "category": "주주환원",
+      "month": 12,
+      "day": 28,
+      "date_rule": "kr_yearend_div",
+      "fixed_dates": {
+        "2026": "2026-12-28",
+        "2027": "2027-12-28"
+      },
+      "official_url": "https://kind.krx.co.kr/",
+      "date_note": "매년 12월 마지막 영업일 기준 자동 계산",
+      "summary": "금융·보험·고배당 대형주의 결산 배당 및 주주환원 기대감 유입 구간",
+      "stocks": [
+        {
+          "code": "105560",
+          "name": "KB금융"
+        },
+        {
+          "code": "055550",
+          "name": "신한지주"
+        },
+        {
+          "code": "086790",
+          "name": "하나금융지주"
+        },
+        {
+          "code": "000810",
+          "name": "삼성화재"
+        },
+        {
+          "code": "000270",
+          "name": "기아"
+        }
+      ]
+    },
+    {
+      "id": "ces_global",
+      "title": "CES (글로벌 AI·로봇·전장·가전 전시)",
+      "category": "전시·컨퍼런스",
+      "month": 1,
+      "day": 6,
+      "fixed_dates": {
+        "2027": "2027-01-06"
+      },
+      "official_url": "https://www.ces.tech/",
+      "date_note": "공식 확인 · 라스베이거스 개최",
+      "summary": "세계 최대 IT·가전·로봇·전장 전시회로 신제품·AI 로드맵 공개 기대감",
+      "stocks": [
+        {
+          "code": "005930",
+          "name": "삼성전자"
+        },
+        {
+          "code": "066570",
+          "name": "LG전자"
+        },
+        {
+          "code": "009150",
+          "name": "삼성전기"
+        },
+        {
+          "code": "277810",
+          "name": "레인보우로보틱스"
+        }
+      ]
+    },
+    {
+      "id": "jpm_healthcare",
+      "title": "JP모건 헬스케어 컨퍼런스",
+      "category": "바이오·학회",
+      "month": 1,
+      "day": 11,
+      "fixed_dates": {
+        "2027": "2027-01-11"
+      },
+      "official_url": "https://www.jpmorgan.com/about-us/events-conferences/health-care-conference",
+      "date_note": "공식 확인 · 샌프란시스코 개최",
+      "summary": "글로벌 최대 제약·바이오 투자 행사로 기술수출·CDMO 파트너십 모멘텀",
+      "stocks": [
+        {
+          "code": "207940",
+          "name": "삼성바이오로직스"
+        },
+        {
+          "code": "068270",
+          "name": "셀트리온"
+        },
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "196170",
+          "name": "알테오젠"
+        }
+      ]
+    },
+    {
+      "id": "kr_q4_shareholder",
+      "title": "4분기 확정실적 · 연간 주주환원책 발표 시즌",
+      "category": "주주환원",
+      "month": 1,
+      "day": 29,
+      "fixed_dates": {
+        "2027": "2027-01-29"
+      },
+      "official_url": "https://dart.fss.or.kr/",
+      "date_note": "매년 1월 하순 대형주 실적·배당 확정",
+      "summary": "연간 배당 확대·자사주 소각 등 대형주 주주환원 정책 발표 시즌",
+      "stocks": [
+        {
+          "code": "005930",
+          "name": "삼성전자"
+        },
+        {
+          "code": "000660",
+          "name": "SK하이닉스"
+        },
+        {
+          "code": "005380",
+          "name": "현대차"
+        },
+        {
+          "code": "105560",
+          "name": "KB금융"
+        }
+      ]
+    },
+    {
+      "id": "semicon_korea",
+      "title": "세미콘 코리아 (국내 최대 반도체 장비·소재 전시)",
+      "category": "전시·컨퍼런스",
+      "month": 2,
+      "day": 17,
+      "fixed_dates": {
+        "2027": "2027-02-17"
+      },
+      "official_url": "https://www.semiconkorea.org/ko",
+      "date_note": "공식 확인 · 서울 코엑스 개최",
+      "summary": "HBM·선단공정 반도체 소부장 기업의 차세대 장비·공정 기술 공개",
+      "stocks": [
+        {
+          "code": "042700",
+          "name": "한미반도체"
+        },
+        {
+          "code": "403870",
+          "name": "HPSP"
+        },
+        {
+          "code": "058470",
+          "name": "리노공업"
+        },
+        {
+          "code": "007660",
+          "name": "이수페타시스"
+        }
+      ]
+    },
+    {
+      "id": "mwc_barcelona",
+      "title": "MWC 바르셀로나 (통신·온디바이스 AI·6G)",
+      "category": "전시·컨퍼런스",
+      "month": 3,
+      "day": 1,
+      "fixed_dates": {
+        "2027": "2027-03-01"
+      },
+      "official_url": "https://www.mwcbarcelona.com/",
+      "date_note": "공식 확인 · 바르셀로나 개최",
+      "summary": "글로벌 이동통신·AI 네트워크·온디바이스 AI 신기술 공개",
+      "stocks": [
+        {
+          "code": "017670",
+          "name": "SK텔레콤"
+        },
+        {
+          "code": "030200",
+          "name": "KT"
+        },
+        {
+          "code": "032640",
+          "name": "LG유플러스"
+        },
+        {
+          "code": "005930",
+          "name": "삼성전자"
+        }
+      ]
+    },
+    {
+      "id": "interbattery_kr",
+      "title": "인터배터리 코엑스 (국내 최대 2차전지 전시)",
+      "category": "전시·컨퍼런스",
+      "month": 3,
+      "day": 10,
+      "fixed_dates": {
+        "2027": "2027-03-10"
+      },
+      "official_url": "https://interbattery.or.kr/",
+      "date_note": "공식 확인 · 서울 코엑스 개최",
+      "summary": "전고체·46파이·LFP 등 국내 배터리 셀·소재 기업 신제품 공개",
+      "stocks": [
+        {
+          "code": "373220",
+          "name": "LG에너지솔루션"
+        },
+        {
+          "code": "006400",
+          "name": "삼성SDI"
+        },
+        {
+          "code": "003670",
+          "name": "포스코퓨처엠"
+        },
+        {
+          "code": "247540",
+          "name": "에코프로비엠"
+        }
+      ]
+    },
+    {
+      "id": "nvidia_gtc",
+      "title": "NVIDIA GTC (글로벌 AI·HBM·전력 인프라)",
+      "category": "전시·컨퍼런스",
+      "month": 3,
+      "day": 15,
+      "fixed_dates": {
+        "2027": "2027-03-15"
+      },
+      "official_url": "https://www.nvidia.com/gtc/",
+      "date_note": "공식 확인 · 미국 산호세 개최",
+      "summary": "엔비디아 차세대 AI 가속기·HBM·데이터센터 전력망 로드맵 발표",
+      "stocks": [
+        {
+          "code": "000660",
+          "name": "SK하이닉스"
+        },
+        {
+          "code": "005930",
+          "name": "삼성전자"
+        },
+        {
+          "code": "042700",
+          "name": "한미반도체"
+        },
+        {
+          "code": "267260",
+          "name": "HD현대일렉트릭"
+        }
+      ]
+    },
+    {
+      "id": "kr_agm_season",
+      "title": "정기 주주총회 · 배당·자사주 소각 의결 시즌",
+      "category": "주주환원",
+      "month": 3,
+      "day": 25,
+      "fixed_dates": {
+        "2027": "2027-03-25"
+      },
+      "official_url": "https://kind.krx.co.kr/",
+      "date_note": "매년 3월 하순 정기주총 집중 기간",
+      "summary": "주주환원·지배구조 개선·배당 기준일 확정 안건 의결 시즌",
+      "stocks": [
+        {
+          "code": "028260",
+          "name": "삼성물산"
+        },
+        {
+          "code": "012330",
+          "name": "현대모비스"
+        },
+        {
+          "code": "138040",
+          "name": "메리츠금융지주"
+        },
+        {
+          "code": "033780",
+          "name": "KT&G"
+        }
+      ]
+    },
+    {
+      "id": "aacr_oncology",
+      "title": "AACR (미국암연구학회 · 항암 신약 파이프라인)",
+      "category": "바이오·학회",
+      "month": 4,
+      "day": 2,
+      "fixed_dates": {
+        "2027": "2027-04-02"
+      },
+      "official_url": "https://www.aacr.org/meeting/aacr-annual-meeting-2027/",
+      "date_note": "공식 확인 · 미국 올랜도 개최",
+      "summary": "세계 3대 암학회 중 하나로 국내 바이오의 전임상·초기 임상 데이터 발표",
+      "stocks": [
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "128940",
+          "name": "한미약품"
+        },
+        {
+          "code": "141080",
+          "name": "리가켐바이오"
+        },
+        {
+          "code": "298380",
+          "name": "에이비엘바이오"
+        }
+      ]
+    },
+    {
+      "id": "computex_taipei",
+      "title": "COMPUTEX 타이베이 (AI 서버·반도체·기판)",
+      "category": "전시·컨퍼런스",
+      "month": 6,
+      "day": 1,
+      "fixed_dates": {
+        "2027": "2027-06-01"
+      },
+      "official_url": "https://www.computextaipei.com.tw/",
+      "date_note": "매년 6월 초 대만 타이베이 개최",
+      "summary": "엔비디아·AMD·TSMC 생태계 AI 서버·기판·부품 신기술 공개",
+      "stocks": [
+        {
+          "code": "000660",
+          "name": "SK하이닉스"
+        },
+        {
+          "code": "009150",
+          "name": "삼성전기"
+        },
+        {
+          "code": "007660",
+          "name": "이수페타시스"
+        },
+        {
+          "code": "353200",
+          "name": "대덕전자"
+        }
+      ]
+    },
+    {
+      "id": "asco_oncology",
+      "title": "ASCO (미국임상종양학회 · 세계 최대 항암 학회)",
+      "category": "바이오·학회",
+      "month": 6,
+      "day": 4,
+      "fixed_dates": {
+        "2027": "2027-06-04"
+      },
+      "official_url": "https://conferences.asco.org/am/attend",
+      "date_note": "공식 확인 · 미국 시카고 개최",
+      "summary": "항암 신약 임상 2·3상 핵심 결과 공개로 바이오 섹터 최대 모멘텀",
+      "stocks": [
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "068270",
+          "name": "셀트리온"
+        },
+        {
+          "code": "196170",
+          "name": "알테오젠"
+        },
+        {
+          "code": "028300",
+          "name": "HLB"
+        }
+      ]
+    },
+    {
+      "id": "bio_usa",
+      "title": "BIO USA (글로벌 바이오 파트너링·CDMO)",
+      "category": "바이오·학회",
+      "month": 6,
+      "day": 7,
+      "fixed_dates": {
+        "2027": "2027-06-07"
+      },
+      "official_url": "https://convention.bio.org/",
+      "date_note": "공식 확인 · 미국 필라델피아 개최",
+      "summary": "글로벌 빅파마와 국내 CDMO·신약 기업의 수주·기술이전 미팅 집중",
+      "stocks": [
+        {
+          "code": "207940",
+          "name": "삼성바이오로직스"
+        },
+        {
+          "code": "068270",
+          "name": "셀트리온"
+        },
+        {
+          "code": "326030",
+          "name": "SK바이오팜"
+        },
+        {
+          "code": "237690",
+          "name": "에스티팜"
+        }
+      ]
+    },
+    {
+      "id": "gamescom_global",
+      "title": "게임스컴 (Gamescom · 유럽 최대 게임 쇼케이스)",
+      "category": "신작·컴백",
+      "month": 8,
+      "day": 23,
+      "fixed_dates": {
+        "2027": "2027-08-23"
+      },
+      "official_url": "https://www.gamescom.global/en",
+      "date_note": "공식 확인 · 독일 쾰른 개최",
+      "summary": "국내 주요 게임사의 글로벌 콘솔·PC 신작 트레일러·시연 공개",
+      "stocks": [
+        {
+          "code": "259960",
+          "name": "크래프톤"
+        },
+        {
+          "code": "263750",
+          "name": "펄어비스"
+        },
+        {
+          "code": "225570",
+          "name": "넥슨게임즈"
+        },
+        {
+          "code": "462870",
+          "name": "시프트업"
+        }
+      ]
+    },
+    {
+      "id": "ifa_apple_season",
+      "title": "IFA 베를린 · 애플 아이폰 신제품 공개 시즌",
+      "category": "전시·컨퍼런스",
+      "month": 9,
+      "day": 3,
+      "fixed_dates": {
+        "2027": "2027-09-03"
+      },
+      "official_url": "https://www.ifa-berlin.com/",
+      "date_note": "매년 9월 초 유럽 가전·애플 신작 시즌",
+      "summary": "아이폰 신모델 부품 출하 및 유럽 가전·전장 신제품 모멘텀",
+      "stocks": [
+        {
+          "code": "011070",
+          "name": "LG이노텍"
+        },
+        {
+          "code": "090460",
+          "name": "비에이치"
+        },
+        {
+          "code": "066570",
+          "name": "LG전자"
+        },
+        {
+          "code": "009150",
+          "name": "삼성전기"
+        }
+      ]
+    },
+    {
+      "id": "esmo_oncology",
+      "title": "ESMO (유럽종양학회 · 하반기 항암 임상 발표)",
+      "category": "바이오·학회",
+      "month": 9,
+      "day": 18,
+      "fixed_dates": {
+        "2027": "2027-09-18"
+      },
+      "official_url": "https://www.esmo.org/meeting-calendar",
+      "date_note": "매년 9월 중순 유럽 개최",
+      "summary": "하반기 최대 항암 학회로 국내 바이오 기업의 추가 임상 데이터 공개",
+      "stocks": [
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "196170",
+          "name": "알테오젠"
+        },
+        {
+          "code": "141080",
+          "name": "리가켐바이오"
+        },
+        {
+          "code": "128940",
+          "name": "한미약품"
+        }
+      ]
+    },
+    {
+      "id": "kr_defense_autumn",
+      "title": "가을 글로벌 방산·항공우주 전시 (ADEX·AUSA 시즌)",
+      "category": "전시·컨퍼런스",
+      "month": 10,
+      "day": 18,
+      "fixed_dates": {
+        "2027": "2027-10-18"
+      },
+      "official_url": "https://www.seouladex.com/",
+      "date_note": "매년 10월 중순 대형 방산 전시 시즌",
+      "summary": "K-방산 수출 계약·신무기 체계 공개가 집중되는 하반기 방산 모멘텀",
+      "stocks": [
+        {
+          "code": "012450",
+          "name": "한화에어로스페이스"
+        },
+        {
+          "code": "064350",
+          "name": "현대로템"
+        },
+        {
+          "code": "079550",
+          "name": "LIG넥스원"
+        },
+        {
+          "code": "047810",
+          "name": "한국항공우주"
+        }
+      ]
+    },
+    {
+      "id": "gstar_busan",
+      "title": "지스타 (G-STAR · 국내 최대 게임 신작 전시)",
+      "category": "신작·컴백",
+      "month": 11,
+      "day": 18,
+      "fixed_dates": {
+        "2027": "2027-11-18"
+      },
+      "official_url": "https://www.gstar.or.kr/",
+      "date_note": "매년 11월 셋째 주 부산 벡스코 개최",
+      "summary": "국내 대형 게임사의 차기년 핵심 신작 라인업 공개 시즌",
+      "stocks": [
+        {
+          "code": "259960",
+          "name": "크래프톤"
+        },
+        {
+          "code": "251270",
+          "name": "넷마블"
+        },
+        {
+          "code": "036570",
+          "name": "엔씨소프트"
+        },
+        {
+          "code": "263750",
+          "name": "펄어비스"
+        }
+      ]
+    }
+  ]
+}
