@@ -2,10 +2,11 @@
 """
 지수 관측소 · 주 1회 Gemini + 실시간 뉴스 RSS 기반 이벤트 레이더 자동 수집기
 - Google News KR RSS로 최신 한국 증시 이벤트 기사를 수집해 컨텍스트로 제공
+- swing.json 스캔 종목 목록을 참고해 대표 대형주·중형주가 일관되게 매칭되도록 유도
 - 무료 티어 호환: gemini-3.6-flash 우선 호출 + JSON 모드 + thinkingLevel=LOW로 고속 응답
-  (유료 키에서 Google Search 그라운딩을 쓰려면 환경변수 USE_GEMINI_SEARCH=1 설정)
 - Naver 증권 API로 AI가 출력한 6자리 종목코드와 종목명 일치 여부를 자동 검증·교정
-- 사용자가 직접 등록한 manual 항목은 보존하고, AI 수집 항목에는 is_estimated=True 표기
+- 누적 병합(Sticky Merge): 아직 끝나지 않은(D-0 이전) 기존 AI 이벤트와 관련주를 보존하고
+  새로 수집된 동일 이벤트의 종목은 합집합으로 보강(지난 이벤트만 자동 정리)
 """
 
 import json
@@ -20,7 +21,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
-UA = "Mozilla/5.0 (compatible; IndexDaybookEventRadar/1.3)"
+UA = "Mozilla/5.0 (compatible; IndexDaybookEventRadar/1.4)"
 
 DEFAULT_MODELS = [
     "gemini-3.6-flash",
@@ -43,6 +44,118 @@ _NAVER_SEARCH_CACHE: dict[str, tuple[str, str] | None] = {}
 
 def _norm_name(s: str) -> str:
     return re.sub(r"[\s\(\)\[\]\.\-&·㈜]+", "", str(s or "")).lower()
+
+
+def _title_tokens(s: str) -> set[str]:
+    """이벤트 동일성 판별용 핵심 토큰 추출(연도/일반어 제외)."""
+    stop = {"개최", "발표", "진행", "예정", "시즌", "글로벌", "한국", "국내", "증시", "주식", "컨퍼런스", "전시", "전시회"}
+    raw = re.findall(r"[가-힣a-zA-Z0-9]+", str(s or "").lower())
+    out = set()
+    for t in raw:
+        if len(t) < 2 or t.isdigit() or t in stop:
+            continue
+        if re.fullmatch(r"제\d+회", t):
+            continue
+        out.add(t)
+    return out
+
+
+def _days_between(d1: str, d2: str) -> int:
+    try:
+        dt1 = datetime.strptime(d1, "%Y-%m-%d")
+        dt2 = datetime.strptime(d2, "%Y-%m-%d")
+        return abs((dt1 - dt2).days)
+    except Exception:
+        return 999
+
+
+def is_same_event(ev_a: dict, ev_b: dict) -> bool:
+    """기존 이벤트와 새로 수집된 이벤트가 같은 일정인지 판별한다."""
+    if not isinstance(ev_a, dict) or not isinstance(ev_b, dict):
+        return False
+    id_a = str(ev_a.get("id") or "").strip().lower()
+    id_b = str(ev_b.get("id") or "").strip().lower()
+    if id_a and id_b and id_a == id_b:
+        return True
+    da = str(ev_a.get("event_date") or "")
+    db = str(ev_b.get("event_date") or "")
+    if _days_between(da, db) > 7:
+        return False
+    na = _norm_name(ev_a.get("title") or "")
+    nb = _norm_name(ev_b.get("title") or "")
+    if na and nb and (na in nb or nb in na):
+        return True
+    ta = _title_tokens(ev_a.get("title") or "")
+    tb = _title_tokens(ev_b.get("title") or "")
+    if ta and tb and len(ta & tb) >= 1:
+        # 날짜가 7일 이내이고 핵심 키워드가 겹치면 동일 이벤트로 간주
+        if len(ta & tb) >= 2 or ev_a.get("category") == ev_b.get("category"):
+            return True
+    return False
+
+
+def merge_ai_events(existing_ai: list[dict], new_ai: list[dict], today_str: str, max_total: int = 20) -> list[dict]:
+    """아직 끝나지 않은 기존 AI 이벤트를 보존하고, 동일 이벤트는 관련주를 합집합으로 병합한다."""
+    active: list[dict] = []
+    for ev in (existing_ai or []):
+        if not isinstance(ev, dict):
+            continue
+        dt = str(ev.get("event_date") or "").strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt) or dt < today_str:
+            continue
+        active.append({
+            **ev,
+            "stocks": list(ev.get("stocks") or []),
+        })
+
+    for nev in (new_ai or []):
+        matched = None
+        for cur in active:
+            if is_same_event(cur, nev):
+                matched = cur
+                break
+        if matched is not None:
+            # 기존 종목을 앞쪽에 보존하고 새 종목을 합집합으로 보강(최대 5종목)
+            merged_stocks = []
+            seen_codes = set()
+            for st in list(matched.get("stocks") or []) + list(nev.get("stocks") or []):
+                c = str(st.get("code") or "").strip()
+                if not re.fullmatch(r"\d{6}", c) or c in seen_codes:
+                    continue
+                seen_codes.add(c)
+                merged_stocks.append({"code": c, "name": str(st.get("name") or c).strip()})
+                if len(merged_stocks) >= 5:
+                    break
+            matched["stocks"] = merged_stocks
+            if nev.get("summary") and len(str(nev["summary"])) > len(str(matched.get("summary") or "")):
+                matched["summary"] = nev["summary"]
+        else:
+            active.append(nev)
+
+    active.sort(key=lambda x: str(x.get("event_date") or "9999-12-31"))
+    return active[:max_total]
+
+
+def load_swing_universe(swing_path: Path, limit: int = 60) -> list[str]:
+    """swing.json에 집계된 스윙 스캔 종목 목록을 읽어 프롬프트 참고용 문자열 리스트로 반환한다."""
+    if not swing_path.is_file():
+        return []
+    try:
+        data = json.loads(swing_path.read_text(encoding="utf-8"))
+        items = data.get("items") or []
+        out = []
+        seen = set()
+        for it in items:
+            c = str(it.get("code") or "").strip()
+            n = str(it.get("name") or "").strip()
+            if re.fullmatch(r"\d{6}", c) and n and c not in seen:
+                seen.add(c)
+                out.append(f"{n}({c})")
+                if len(out) >= limit:
+                    break
+        return out
+    except Exception:
+        return []
 
 
 def fetch_naver_stock_name(code: str) -> str | None:
@@ -102,7 +215,6 @@ def verify_kr_stock(code: str, name: str) -> tuple[str, str] | None:
     """AI가 반환한 (code, name)이 실제 KRX 종목과 일치하는지 검증하고, 불일치 시 자동 교정 또는 제외한다."""
     actual = fetch_naver_stock_name(code)
     if actual == "__NET_ERR__":
-        # 일시적 네트워크 오류 시에는 원값 유지
         return (code, name)
 
     n_req = _norm_name(name)
@@ -111,7 +223,6 @@ def verify_kr_stock(code: str, name: str) -> tuple[str, str] | None:
         if not n_req or n_req == n_act or n_req in n_act or n_act in n_req:
             return (code, actual)
 
-    # 코드와 이름이 불일치하거나 코드가 존재하지 않는 경우 → 이름으로 정확한 코드 재조회
     resolved = search_naver_stock_by_name(name)
     if resolved:
         print(f"[FIX] Stock code corrected: {name} ({code} -> {resolved[0]} {resolved[1]})")
@@ -218,12 +329,25 @@ def _call_gemini(
     return parsed if isinstance(parsed, list) else []
 
 
-def query_gemini_events(api_key: str, today_str: str, end_str: str, headlines: list[str]):
+def query_gemini_events(
+    api_key: str,
+    today_str: str,
+    end_str: str,
+    headlines: list[str],
+    swing_universe: list[str],
+):
     news_block = ""
     if headlines:
         news_block = (
             "\n\n[최신 한국 증시 뉴스 헤드라인]\n"
             + "\n".join(headlines[:28])
+            + "\n"
+        )
+    swing_block = ""
+    if swing_universe:
+        swing_block = (
+            "\n[스윙 점수판 집계 종목 참고 목록 (관련 이벤트라면 아래 종목을 우선 포함)]\n"
+            + ", ".join(swing_universe[:60])
             + "\n"
         )
 
@@ -238,10 +362,12 @@ def query_gemini_events(api_key: str, today_str: str, end_str: str, headlines: l
         '"event_date":"YYYY-MM-DD","date_note":"확정 또는 추정 설명","summary":"핵심 근거 1줄",'
         '"stocks":[{"code":"6자리종목코드","name":"한글종목명"}]}\n'
         "규칙:\n"
-        "1) 한국거래소 6자리 숫자 종목코드와 한글 종목명이 100% 확실한 상장 종목만 넣으세요(각 이벤트당 1~3종목).\n"
-        "2) 특정 기업 단독 공시·자사주·실적 이벤트(예: OO 자사주 취득)에는 반드시 그 기업 본인의 정확한 종목코드만 넣고, 코드를 확신할 수 없는 중소형주 이벤트는 제외하세요.\n"
-        "3) 정확한 날짜가 미확정이면 해당 월 중순 추정일(YYYY-MM-15)을 적고 date_note에 '추정'이라고 명시하세요.\n"
-        "4) JSON 배열 외의 다른 설명 문장은 쓰지 마세요."
+        "1) 한국거래소 6자리 숫자 종목코드와 한글 종목명이 100% 확실한 상장 종목만 넣으세요(각 이벤트당 2~3종목 권장).\n"
+        "2) 전시·컨퍼런스·바이오 학회 등 업종 공통 이벤트에는 아래 [스윙 점수판 집계 종목 참고 목록]의 대표 대형주를 우선 연결하세요.\n"
+        "3) 특정 기업 단독 공시·자사주·실적 이벤트에는 반드시 그 기업 본인의 정확한 종목코드만 넣고, 코드를 확신할 수 없는 중소형주 이벤트는 제외하세요.\n"
+        "4) 정확한 날짜가 미확정이면 해당 월 중순 추정일(YYYY-MM-15)을 적고 date_note에 '추정'이라고 명시하세요.\n"
+        "5) JSON 배열 외의 다른 설명 문장은 쓰지 마세요."
+        + swing_block
         + news_block
     )
 
@@ -354,6 +480,7 @@ def sanitize_events(raw_list, today_str: str, verify_stocks: bool = True):
 
 def main():
     out_path = Path(os.environ.get("EVENTS_OUT_PATH", "events.json"))
+    swing_path = Path(os.environ.get("SWING_IN_PATH", "swing.json"))
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     now = datetime.now(KST)
     today_str = now.strftime("%Y-%m-%d")
@@ -366,9 +493,14 @@ def main():
         except Exception:
             pass
 
+    existing_events = existing.get("events") or []
     manual_events = [
-        e for e in (existing.get("events") or [])
+        e for e in existing_events
         if isinstance(e, dict) and e.get("source_type") == "manual"
+    ]
+    existing_ai_events = [
+        e for e in existing_events
+        if isinstance(e, dict) and e.get("source_type") != "manual"
     ]
 
     if not api_key:
@@ -376,27 +508,32 @@ def main():
         return
 
     headlines = fetch_kr_event_rss()
-    print(f"[INFO] Collected {len(headlines)} KR RSS headlines for grounding")
+    swing_universe = load_swing_universe(swing_path)
+    print(f"[INFO] Collected {len(headlines)} KR RSS headlines, {len(swing_universe)} swing reference stocks")
 
     try:
-        raw_ai = query_gemini_events(api_key, today_str, end_str, headlines)
-        ai_events = sanitize_events(raw_ai, today_str, verify_stocks=True)
+        raw_ai = query_gemini_events(api_key, today_str, end_str, headlines, swing_universe)
+        new_ai_events = sanitize_events(raw_ai, today_str, verify_stocks=True)
     except Exception as e:
         print(f"[WARN] Gemini event fetch failed: {e} — keeping existing events.json")
         return
 
-    if not ai_events:
+    if not new_ai_events:
         print("[WARN] Gemini returned 0 valid events — keeping existing events.json")
         return
 
-    merged = manual_events + ai_events
+    merged_ai = merge_ai_events(existing_ai_events, new_ai_events, today_str)
+    merged = manual_events + merged_ai
     merged.sort(key=lambda x: x.get("event_date") or "9999-12-31")
     payload = {
         "updated_kst": now.strftime("%Y-%m-%d %H:%M KST"),
         "events": merged,
     }
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[OK] Saved {len(ai_events)} AI events + {len(manual_events)} manual events to {out_path}")
+    print(
+        f"[OK] Saved {len(merged_ai)} AI events (kept+merged from {len(existing_ai_events)} prev + {len(new_ai_events)} new) "
+        f"+ {len(manual_events)} manual events to {out_path}"
+    )
 
 
 if __name__ == "__main__":
