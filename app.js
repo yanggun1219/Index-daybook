@@ -4334,6 +4334,22 @@ function savePinnedEvents(obj) {
   safeWrite(PINNED_EVENTS_KEY, JSON.stringify(obj && typeof obj === 'object' ? obj : {}));
 }
 
+const HIDDEN_EVENTS_KEY = 'daybook_v11_hidden_events';
+
+function loadHiddenEventIds() {
+  try {
+    const raw = safeRead(HIDDEN_EVENTS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveHiddenEventIds(setObj) {
+  safeWrite(HIDDEN_EVENTS_KEY, JSON.stringify(Array.from(setObj || [])));
+}
+
 async function fetchSwingData(force = false) {
   if (state.swingLoading) return;
   if (!force && state.swingData) return;
@@ -4394,10 +4410,20 @@ function evalEventStatus(dDay, matchedStocks) {
 
 function scoreEventCard(ev, dDay, matchedStocks, histStat) {
   const valid = (matchedStocks || []).filter(Boolean);
-  // 1) 과거 동일 시기 수익률 (30점)
+  // 1) 과거 동일 시기 수익률 또는 미국 대형 IPO 유사 사례 동조화 점수 (30점)
   let histPts = 15;
   let histText = '과거 이력 집계 전';
-  if (histStat && histStat.total_cnt > 0 && histStat.avg_ret_pct !== null && histStat.avg_ret_pct !== undefined) {
+  if (ev && ev.source_type === 'us_ipo' && ev.us_ipo_meta) {
+    const um = ev.us_ipo_meta;
+    histPts = Math.max(0, Math.min(30, Number(um.hist_score || 18)));
+    histText = `미국 ${um.deal_label || '대형'} · ${um.peer_note || um.sector_label || '유사 사례 반영'}`;
+  } else if (ev && ev.source_type === 'dart') {
+    histPts = 21;
+    histText = 'DART 공식 공시 (자사주·배당·수주)';
+  } else if (ev && ev.source_type === 'kr_ipo') {
+    histPts = 20;
+    histText = '국내 대형 IPO (동종 대장주·주관사)';
+  } else if (histStat && histStat.total_cnt > 0 && histStat.avg_ret_pct !== null && histStat.avg_ret_pct !== undefined) {
     const r = Number(histStat.avg_ret_pct);
     if (histStat.is_recurring) {
       if (r <= -10) histPts = 0;
@@ -4674,11 +4700,12 @@ function renderSwingView() {
       combinedList.push({ ...(live || {}), ...snap, id: pid, stocks: stMerged, _pinned: true });
       seenEvIds.add(pid);
     });
-    // 2) Remaining unpinned events
+    const hiddenIds = loadHiddenEventIds();
+    // 2) Remaining unpinned events (skip hidden AI events)
     [...userEvents, ...aiEvents].forEach(ev => {
       if (!ev || !ev.id) return;
       const eid = String(ev.id);
-      if (seenEvIds.has(eid)) return;
+      if (seenEvIds.has(eid) || hiddenIds.has(eid)) return;
       seenEvIds.add(eid);
       combinedList.push({ ...ev, _pinned: false });
     });
@@ -4716,7 +4743,10 @@ function renderSwingView() {
           <button type="button" data-ev-sort="SCORE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'SCORE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'SCORE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">🏆 수익기대순</button>
           <button type="button" data-ev-sort="DATE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'DATE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'DATE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">📅 일정순</button>
         </div>
-        ${state.eventsData?.updated_kst ? `<div class="text-[10px] font-bold opacity-55">AI 갱신: ${escHoldHtml(state.eventsData.updated_kst)}</div>` : ''}
+        <div class="flex items-center gap-2">
+          ${hiddenIds.size > 0 ? `<button type="button" id="btn-ev-unhide-all" class="text-[10px] font-bold underline opacity-65">숨김 ${hiddenIds.size}건 복원</button>` : ''}
+          ${state.eventsData?.updated_kst ? `<div class="text-[10px] font-bold opacity-55">캘린더 갱신: ${escHoldHtml(state.eventsData.updated_kst)}</div>` : ''}
+        </div>
       </div>
       ${state.eventFormOpen ? `
         <form id="user-event-form" class="space-y-2 pt-2 border-t" style="border-color:${c.border};">
@@ -4775,7 +4805,7 @@ function renderSwingView() {
                 ${isPinned ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? 'rgba(16,185,129,0.22)' : '#D1FAE5'}; color:${d ? '#6EE7B7' : '#065F46'};">📌 고정됨</span>` : ''}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${bgMap[evSt.tone]}; color:${fgMap[evSt.tone]};">${evSt.label}</span>
                 <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
-                <span class="text-[9.5px] font-bold opacity-55">${isUser ? '[직접 등록]' : '[AI 수집 · 추정]'}</span>
+                <span class="text-[9.5px] font-bold opacity-55">${isUser ? '[직접 등록]' : (ev.source_type === 'official' ? '[공식 일정]' : (ev.source_type === 'us_ipo' ? '[미국 대형 IPO]' : (ev.source_type === 'kr_ipo' ? '[국내 대형 IPO]' : (ev.source_type === 'dart' ? '[공식 공시]' : '[AI 수집 · 추정]'))))}</span>
               </div>
               <div class="text-[14.5px] font-black mt-1 leading-snug">${escHoldHtml(ev.title)}</div>
             </div>
@@ -4828,9 +4858,14 @@ function renderSwingView() {
               return { tier, score: sw ? Number(sw.score || 0) : -1, html: `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${btnStyle}">${icon}${escHoldHtml(nm)}${metaTxt} →</button>` };
             }).sort((a, b) => (a.tier - b.tier) || (b.score - a.score)).map(x => x.html).join('')}
           </div>
-          <div class="flex items-center justify-end gap-2 pt-0.5">
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <div>${ev.source_url ? `<a href="${escHoldHtml(ev.source_url)}" target="_blank" rel="noopener noreferrer" class="text-[10.5px] font-extrabold underline underline-offset-2 opacity-70 hover:opacity-100">공식 원문 ↗</a>` : ''}</div>
+            <div class="flex items-center gap-2">
             <button type="button" data-ev-pin="${escHoldHtml(ev.id)}" class="px-2.5 py-1 rounded-xl text-[10.5px] font-black" style="${isPinned ? (d ? 'background:rgba(16,185,129,0.18); border:1px solid #34D399; color:#A7F3D0;' : 'background:#ECFDF5; border:1px solid #059669; color:#065F46;') : tileStyle}">${isPinned ? '📌 고정 해제' : '📌 매집 고정'}</button>
-            ${isUser ? `<button type="button" data-ev-del="${escHoldHtml(ev.id)}" class="px-2 py-1 rounded-xl text-[10.5px] font-bold opacity-60" style="${tileStyle}">삭제</button>` : ''}
+            ${isUser
+              ? `<button type="button" data-ev-del="${escHoldHtml(ev.id)}" class="px-2 py-1 rounded-xl text-[10.5px] font-bold opacity-60" style="${tileStyle}">삭제</button>`
+              : `<button type="button" data-ev-hide="${escHoldHtml(ev.id)}" class="px-2 py-1 rounded-xl text-[10.5px] font-bold opacity-60" style="${tileStyle}">✕ 숨김</button>`}
+            </div>
           </div>
         </div>`;
       });
@@ -4943,6 +4978,27 @@ function renderSwingView() {
           showToast('📌 상단에 고정됐어요 (다음 수집 때도 유지)');
         }
       }
+      renderSwingView();
+    });
+  });
+  const bUnhide = document.getElementById('btn-ev-unhide-all');
+  if (bUnhide) {
+    bUnhide.onclick = () => {
+      saveHiddenEventIds(new Set());
+      showToast('숨긴 이벤트를 모두 복원했어요');
+      renderSwingView();
+    };
+  }
+  box.querySelectorAll('[data-ev-hide]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = String(btn.dataset.evHide || '');
+      if (!id) return;
+      const hidden = loadHiddenEventIds();
+      hidden.add(id);
+      saveHiddenEventIds(hidden);
+      const pinned = loadPinnedEvents();
+      if (pinned[id]) { delete pinned[id]; savePinnedEvents(pinned); }
+      showToast('해당 이벤트를 숨김 처리했어요');
       renderSwingView();
     });
   });
