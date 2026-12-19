@@ -1,44 +1,64 @@
 {
-  "updated_kst": "2026-12-19 02:14 KST",
+  "updated_kst": "2026-12-19 13:32 KST",
   "events": [
     {
-      "id": "ces-2027",
-      "title": "CES 2027 개최",
-      "category": "전시·컨퍼런스",
-      "event_date": "2027-01-05",
+      "id": "dividend_samsung_2026",
+      "title": "2026년 결산 배당 기준일 및 주주환원",
+      "category": "주주환원",
+      "event_date": "2026-12-31",
       "date_note": "확정",
-      "summary": "세계 최대 IT·가전 전시회로 삼성전자, LG전자 등 주요 IT 기업의 차세대 기술 공개 예정",
+      "summary": "연말 결산 배당 및 주주환원 정책에 따른 권리주주 확정",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
           "code": "005930",
           "name": "삼성전자"
-        },
-        {
-          "code": "066570",
-          "name": "LG전자"
         }
       ]
     },
     {
-      "id": "jpm-healthcare-2027",
-      "title": "JP모건 헬스케어 컨퍼런스 2027",
-      "category": "바이오·학회",
-      "event_date": "2027-01-11",
+      "id": "dividend_hyundai_2026",
+      "title": "2026년 결산 배당 및 밸류업 프로그램",
+      "category": "주주환원",
+      "event_date": "2026-12-31",
       "date_note": "확정",
-      "summary": "글로벌 제약바이오 최대 투자 행사로 국내 바이오 대형주의 기술수출 및 글로벌 파트너십 논의",
+      "summary": "현대차의 적극적인 주주환원 및 결산 배당 기준일",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
-          "code": "207940",
-          "name": "삼성바이오로직스"
-        },
+          "code": "005380",
+          "name": "현대차"
+        }
+      ]
+    },
+    {
+      "id": "ces_2027_samsung",
+      "title": "CES 2027 개최",
+      "category": "전시·컨퍼런스",
+      "event_date": "2027-01-07",
+      "date_note": "확정 (2027년 1월 초 개최)",
+      "summary": "세계 최대 가전·IT 전시회 CES 2027에서 국내 주요 기업들의 신기술 공개",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
         {
-          "code": "068270",
-          "name": "셀트리온"
-        },
+          "code": "005930",
+          "name": "삼성전자"
+        }
+      ]
+    },
+    {
+      "id": "jpm_conf_2027",
+      "title": "제45회 JP모건 헬스케어 컨퍼런스",
+      "category": "바이오·학회",
+      "event_date": "2027-01-11",
+      "date_note": "확정 (2027년 1월 중순 개최)",
+      "summary": "세계 최대 제약·바이오 투자 행사에서 국내 혁신신약 개발 기업들의 발표 및 파트너링",
+      "source_type": "ai",
+      "is_estimated": true,
+      "stocks": [
         {
           "code": "128940",
           "name": "한미약품"
@@ -46,122 +66,50 @@
       ]
     },
     {
-      "id": "thenature-buyback-2027",
+      "id": "thenature_buyback",
       "title": "더네이쳐홀딩스 자사주 취득 진행",
       "category": "주주환원",
       "event_date": "2027-01-15",
       "date_note": "추정",
-      "summary": "적자 전환 속 주가 방어를 위한 20억원 규모의 자사주 매입 집행",
+      "summary": "현금배당 대신 자사주 취득을 통한 주주환원 정책 이행",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
-          "code": "298040",
+          "code": "298540",
           "name": "더네이쳐홀딩스"
         }
       ]
     },
     {
-      "id": "samsung-shareholder-return-2027",
-      "title": "삼성전자 4분기 실적발표 및 주주환원 정책 공개",
-      "category": "주주환원",
-      "event_date": "2027-01-28",
-      "date_note": "추정",
-      "summary": "4분기 둔화 실적 발표와 더불어 3개년 신규 배당 및 자사주 소각 규모 발표 예정",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "005930",
-          "name": "삼성전자"
-        }
-      ]
-    },
-    {
-      "id": "musinsa-ipo-prep",
-      "title": "무신사 코스피 상장 예비심사 신청",
-      "category": "IPO",
-      "event_date": "2027-02-15",
-      "date_note": "추정",
-      "summary": "2027년 상반기 대형 IPO 대어로 꼽히는 무신사의 증시 입성 절차 개시 기대감",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "035420",
-          "name": "NAVER"
-        }
-      ]
-    },
-    {
-      "id": "aion2-showcase-2027",
-      "title": "엔씨소프트 '아이온2' 신작 미디어 쇼케이스",
-      "category": "신작·컴백",
-      "event_date": "2027-02-15",
-      "date_note": "추정",
-      "summary": "차세대 핵심 대작 MMORPG 아이온2 출시 일정 및 세부 콘텐츠 공개 예정",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "036570",
-          "name": "엔씨소프트"
-        }
-      ]
-    },
-    {
-      "id": "mwc-2027",
-      "title": "MWC 2027 (모바일 월드 콩그레스)",
+      "id": "mwc_2027_sk",
+      "title": "MWC 2027 (모바일 월드콩글레스)",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-01",
-      "date_note": "확정",
-      "summary": "글로벌 통신 및 AI 모빌리티 전시회로 통신 3사 및 네트워크 장비주 모멘텀 형성",
+      "date_note": "추정 (2027년 3월 초 개최)",
+      "summary": "세계 최대 모바일 전시회 MWC 2027에서 통신 및 모바일 AI 기술 공개",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
           "code": "017670",
           "name": "SK텔레콤"
-        },
-        {
-          "code": "030200",
-          "name": "KT"
         }
       ]
     },
     {
-      "id": "bts-comeback-concert",
-      "title": "BTS 완전체 컴백 및 대형 공연 진행",
-      "category": "신작·컴백",
-      "event_date": "2027-03-15",
-      "date_note": "추정",
-      "summary": "멤버 전원 전역 후 2027년 봄 대규모 컴백 월드투어 및 광화문 이벤트 추진",
-      "source_type": "ai",
-      "is_estimated": true,
-      "stocks": [
-        {
-          "code": "352820",
-          "name": "하이브"
-        }
-      ]
-    },
-    {
-      "id": "gtc-2027",
-      "title": "NVIDIA GTC 2027 개최",
+      "id": "gtc_2027_ai",
+      "title": "NVIDIA GTC 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-15",
-      "date_note": "확정",
-      "summary": "엔비디아의 차세대 AI 칩 및 반도체 로드맵 발표에 따른 국내 HBM 수혜주 부각",
+      "date_note": "추정 (2027년 3월 중순)",
+      "summary": "글로벌 AI 컨퍼런스 GTC 연계 국내 반도체 및 AI 파트너십 주목",
       "source_type": "ai",
       "is_estimated": true,
       "stocks": [
         {
           "code": "000660",
           "name": "SK하이닉스"
-        },
-        {
-          "code": "042700",
-          "name": "한미반도체"
         }
       ]
     }
