@@ -4663,9 +4663,9 @@ function rankEventStocks(stList, byCode) {
     if (sw) {
       const isExit = sw.status === 'EXIT' || sw.metrics?.above_ma60 === false;
       const isHot = sw.status === 'OVERHEAT' || disp >= 12.0;
-      const isQualified = !isExit && !isHot && score >= 60 && Boolean(sw.metrics?.above_ma60);
-      if (isQualified) tier = 0;
-      else if (isHot) tier = 1;
+      const isStrongTrend = !isExit && score >= 60 && Boolean(sw.metrics?.above_ma60);
+      if (isStrongTrend && !isHot) tier = 0;
+      else if (isStrongTrend && isHot) tier = 1;
       else if (isExit) tier = 3;
       else tier = 2;
     }
@@ -5261,15 +5261,15 @@ function renderSwingView() {
               if (sw) {
                 const isExit = sw.status === 'EXIT' || sw.metrics?.above_ma60 === false;
                 const isHot = sw.status === 'OVERHEAT' || disp >= 12.0;
-                const isQualified = !isExit && !isHot && Number(sw.score || 0) >= 60 && Boolean(sw.metrics?.above_ma60);
+                const isStrongTrend = !isExit && Number(sw.score || 0) >= 60 && Boolean(sw.metrics?.above_ma60);
                 metaTxt = ` · ${sw.score}점 (이격 ${fmtSigned(disp, '%')})`;
-                if (isQualified) {
+                if (isStrongTrend && !isHot) {
                   tier = 0;
                   icon = '★ ';
                   btnStyle = d
                     ? 'background:rgba(16,185,129,0.18); border:1.5px solid #34D399; color:#A7F3D0;'
                     : 'background:#ECFDF5; border:1.5px solid #059669; color:#065F46;';
-                } else if (isHot) {
+                } else if (isStrongTrend && isHot) {
                   tier = 1;
                   icon = '▲ ';
                   btnStyle = d
