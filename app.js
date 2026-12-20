@@ -4641,8 +4641,163 @@ function scoreEventCard(ev, dDay, matchedStocks, histStat) {
     histText,
     leaderScore: leader ? leader.score : null,
     rrVal,
+    sub: {
+      hist: Math.round(histPts),
+      leader: Math.round(leaderPts),
+      timing: Math.round(timingPts),
+      rr: Math.round(rrPts),
+    },
     line: summaryParts.join(' · '),
   };
+}
+
+function rankEventStocks(stList, byCode) {
+  return (stList || []).map(s => {
+    const sw = byCode[String(s.code)];
+    const isUs = isUsSwingCode(s.code, sw || s);
+    const flag = isUs ? '🇺🇸' : '🇰🇷';
+    const name = sw ? sw.name : (s.name || s.code);
+    const disp = sw ? Number(sw.metrics?.disp20_pct || 0) : 0;
+    const score = sw ? Number(sw.score || 0) : -1;
+    let tier = 4;
+    if (sw) {
+      const isExit = sw.status === 'EXIT' || sw.metrics?.above_ma60 === false;
+      const isHot = sw.status === 'OVERHEAT' || disp >= 12.0;
+      const isQualified = !isExit && !isHot && score >= 60 && Boolean(sw.metrics?.above_ma60);
+      if (isQualified) tier = 0;
+      else if (isHot) tier = 1;
+      else if (isExit) tier = 3;
+      else tier = 2;
+    }
+    return { s, sw, isUs, flag, name, disp, score, tier };
+  }).sort((a, b) => (a.tier - b.tier) || (b.score - a.score));
+}
+
+function buildEventStrategy(ev, dDay, rankedStocks, histStat, evSc) {
+  const total = Number(evSc?.total || 0);
+  const sub = evSc?.sub || { hist: 0, leader: 0, timing: 0, rr: 0 };
+  const grade = total >= 80
+    ? { code: 'A', badge: '★ A등급 · 적극 공략', tone: 'good' }
+    : total >= 68
+      ? { code: 'B', badge: '▲ B등급 · 선별 접근', tone: 'good' }
+      : total >= 55
+        ? { code: 'C', badge: '● C등급 · 관망·눌림 대기', tone: 'warn' }
+        : { code: 'D', badge: '▼ D등급 · 패스 권장', tone: 'muted' };
+
+  const qualified = rankedStocks.filter(x => x.tier === 0);
+  const hot = rankedStocks.filter(x => x.tier === 1);
+  const topScored = rankedStocks.filter(x => x.sw);
+  const topPicks = (qualified.length ? qualified : topScored).slice(0, 2);
+
+  let leaderLine = '';
+  if (qualified.length) {
+    leaderLine = '★ 핵심 대장주: ' + topPicks.map((x, i) => `${i + 1}위 ${x.flag} ${x.name}(${x.score}점 · 이격 ${fmtSigned(x.disp, '%')})`).join(', ');
+  } else if (hot.length) {
+    const h0 = hot[0];
+    leaderLine = `▲ 대장주 단기 과열: ${h0.flag} ${h0.name}(${h0.score}점 · 이격 ${fmtSigned(h0.disp, '%')}) — 이격 +5% 이내 눌림 대기`;
+  } else if (topScored.length) {
+    const t0 = topScored[0];
+    leaderLine = `▼ 추세 대장주 부재: 최상위 ${t0.flag} ${t0.name}(${t0.score}점)도 60일선·기준 미달`;
+  } else {
+    leaderLine = '○ 관련주 스윙 점수 집계 대기 중';
+  }
+
+  const hasHist = Boolean(histStat && histStat.is_recurring && histStat.total_cnt > 0 && histStat.avg_ret_pct !== null && histStat.avg_ret_pct !== undefined);
+  const r = hasHist ? Number(histStat.avg_ret_pct) : null;
+  const yCnt = hasHist ? Number(histStat.years_cnt || 1) : 0;
+  const yWin = hasHist ? Number(histStat.years_win || 0) : 0;
+  const leadName = topPicks[0] ? `${topPicks[0].name}(${topPicks[0].score}점)` : '대장주';
+
+  let tactic = '';
+  if (dDay !== null && dDay <= 7 && dDay >= 0) {
+    tactic = `개막 임박(D-${dDay}) 구간이라 신규 선취매 실익이 낮고 셀온 리스크가 큽니다. 보유 중이면 D-3~개막 직전 분할 익절을 우선 점검하세요.`;
+  } else if (hasHist && r >= 2.0 && (yCnt < 2 || yWin >= Math.ceil(yCnt * 0.6))) {
+    if (qualified.length && dDay !== null && dDay >= 10 && dDay <= 35) {
+      tactic = `${yCnt >= 2 ? `${yCnt}년 중 ${yWin}년 상승(가중 ${fmtSigned(r, '%')})` : `과거 ${fmtSigned(r, '%')}`} 검증 구간입니다. D-30~D-10 선취매 적기이므로 ${leadName} 중심 분할 진입 후 D-3 전후 분할 익절 전략이 유효합니다.`;
+    } else if (hot.length && !qualified.length) {
+      tactic = `과거 선취매 탄력(${fmtSigned(r, '%')})은 우수하나 대장주 단기 과열 구간입니다. 추격 매수 대신 20일선 부근(이격 +5% 이내) 눌림 확인 후 D-3 목표 접근이 유리합니다.`;
+    } else if (dDay !== null && dDay > 35) {
+      tactic = `과거 선취매 성적(${fmtSigned(r, '%')})이 좋은 일정이나 아직 D-${dDay}로 적기(D-30~D-10) 전입니다. 관심 고정 후 D-30 시점 ${leadName} 추세·이격도를 보고 분할 진입하세요.`;
+    } else {
+      tactic = `과거 선취매 탄력(${fmtSigned(r, '%')})은 양호하나 현재 대장주 추세가 약합니다. ${leadName}의 60일선 회복 및 스윙 60점 이상 확인 후 소액 선별 접근하세요.`;
+    }
+  } else if (hasHist && (r < 0 || (yCnt >= 2 && yWin <= 1))) {
+    tactic = `최근 ${yCnt >= 2 ? `${yCnt}년 가중 ${fmtSigned(r, '%')} (${yWin}/${yCnt}년 상승)` : `선취매 ${fmtSigned(r, '%')}`}로 테마 일괄 매수 효율이 낮습니다. 섹터 전체보다 스윙 최상위 ${leadName} 1~2개만 추세·손익비 확인 후 선별 대응하세요.`;
+  } else if (qualified.length) {
+    tactic = `현재 ${leadName} 추세가 양호합니다. D-30~D-10 구간 분할 매수 후 개막 직전(D-3) 절반 익절, 잔여 비중은 60일선 이탈 전까지 추세 대응이 합리적입니다.`;
+  } else {
+    tactic = `과거 반복 우위와 대장주 추세가 아직 뚜렷하지 않습니다. 테마 추격보다 스윙 점수 60점 이상 대장주가 나올 때까지 관망하세요.`;
+  }
+
+  return {
+    grade,
+    leaderLine,
+    tactic,
+    scoreBreakdown: `과거 ${sub.hist}/30 · 대장주 ${sub.leader}/35 · 타이밍 ${sub.timing}/20 · 손익비 ${sub.rr}/15`,
+  };
+}
+
+function buildPastEventStrategy(ev, rev, stList, byCode) {
+  if (!rev || rev.total_cnt <= 0) return null;
+  const pre = Number(rev.pre_ret_pct || 0);
+  const post = (rev.post_ret_pct !== null && rev.post_ret_pct !== undefined) ? Number(rev.post_ret_pct) : null;
+  const winCnt = Number(rev.win_cnt || 0);
+  const totalCnt = Number(rev.total_cnt || 0);
+  const winRate = totalCnt > 0 ? (winCnt / totalCnt) : 0;
+
+  // 정량 복기 점수 (0~100): 선취매 수익(55) + 상승비율(30) + 행사 후 탄력(15)
+  const prePts = Math.max(0, Math.min(55, 25 + pre * 3.0));
+  const winPts = Math.round(winRate * 30);
+  const postPts = post === null ? 8 : Math.max(0, Math.min(15, 8 + post * 1.2));
+  const score = Math.max(0, Math.min(100, Math.round(prePts + winPts + postPts)));
+
+  const stockRows = (stList || []).map(s => {
+    const sw = byCode[String(s.code)];
+    const sr = rev.stock_rets?.[String(s.code)];
+    const isUs = isUsSwingCode(s.code, sw || s);
+    return {
+      code: String(s.code),
+      name: sw ? sw.name : (s.name || s.code),
+      flag: isUs ? '🇺🇸' : '🇰🇷',
+      pre: sr && sr.pre !== null && sr.pre !== undefined ? Number(sr.pre) : null,
+      post: sr && sr.post !== null && sr.post !== undefined ? Number(sr.post) : null,
+      swingScore: sw ? Number(sw.score || 0) : null,
+    };
+  });
+  const withPre = stockRows.filter(x => x.pre !== null).sort((a, b) => b.pre - a.pre);
+  const top1 = withPre[0] || null;
+  const bottom1 = withPre.length >= 2 ? withPre[withPre.length - 1] : null;
+  const spread = (top1 && bottom1) ? (top1.pre - bottom1.pre) : 0;
+
+  // 현재 스윙 점수 기준 다음 시즌 주목 대장주
+  const nextLeaders = [...stockRows].filter(x => x.swingScore !== null).sort((a, b) => b.swingScore - a.swingScore).slice(0, 2);
+
+  let pattern = { badge: '● 혼조 · 선별 필요', tone: 'warn' };
+  let comment = '';
+  const topTxt = top1 ? `${top1.flag} ${top1.name}(${fmtSigned(top1.pre, '%')})` : '상위 종목';
+
+  if (pre >= 2.0 && winRate >= 0.5 && post !== null && post < 0) {
+    pattern = { badge: '★ 교과서 선취매 · 셀온', tone: 'good' };
+    comment = `개막 전 ${winCnt}/${totalCnt}종목 상승(평균 ${fmtSigned(pre, '%')}, 주도주 ${topTxt}) 후 행사 직후 ${fmtSigned(post, '%')} 차익실현이 나왔습니다. 다음 시즌에도 D-30~D-10 선취매 후 D-3 전후 분할 익절 전략이 가장 유효합니다.`;
+  } else if (pre >= 2.0 && post !== null && post >= 1.0) {
+    pattern = { badge: '★ 추세 연장 · 보유 유리', tone: 'good' };
+    comment = `선취매(${fmtSigned(pre, '%')})에 이어 행사 후에도 ${fmtSigned(post, '%')} 추가 상승이 이어졌습니다. 다음 시즌엔 D-3에 절반만 익절하고, 잔여 비중은 1등주(${topTxt}) 중심으로 추세 보유하는 전략이 유리합니다.`;
+  } else if (pre < 2.0 && top1 && top1.pre >= 5.0 && spread >= 6.0) {
+    pattern = { badge: '▲ 섹터 부진 · 1등주 독주', tone: 'warn' };
+    comment = `섹터 전체 선취매는 ${fmtSigned(pre, '%')}로 약했으나 ${topTxt}만 단독 강세를 보였습니다. 다음 시즌엔 테마 전체를 따라가기보다 스윙 점수가 가장 높은 대장주 1~2개만 선별 접근해야 합니다.`;
+  } else if (pre < -1.0) {
+    pattern = { badge: '▼ 선취매 비효율 · 패스 구간', tone: 'muted' };
+    comment = `선취매(${fmtSigned(pre, '%')})${post !== null ? `·행사 후(${fmtSigned(post, '%')})` : ''} 모두 탄력이 약했던 구간입니다. 다음 시즌엔 비중을 줄이거나 대장주 스윙 70점 이상 확인 전까지 패스하는 편이 안전합니다.`;
+  } else {
+    pattern = { badge: '● 혼조 · 대장주 선별', tone: 'warn' };
+    comment = `선취매 평균 ${fmtSigned(pre, '%')}(${winCnt}/${totalCnt}상승)로 종목별 편차가 컸습니다. 다음 시즌엔 60일선 상회·이격 +5% 이내인 상위 대장주 1~2개만 압축해 접근하세요.`;
+  }
+
+  const nextLeaderLine = nextLeaders.length
+    ? '🎯 현 스윙 대장주: ' + nextLeaders.map((x, i) => `${i + 1}위 ${x.flag} ${x.name}(${x.swingScore}점)`).join(', ')
+    : '';
+
+  return { score, pattern, comment, nextLeaderLine, rankedStocks: [...withPre, ...stockRows.filter(x => x.pre === null)] };
 }
 
 function renderSwingView() {
@@ -4965,25 +5120,47 @@ function renderSwingView() {
       if (!pastEventsList.length) {
         html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">최근 90일 이내 종료된 복기 이벤트가 없습니다.</div>`;
       } else {
-        pastEventsList.forEach(ev => {
-          const dDay = calcDDay(ev.event_date);
-          const dLabel = dDay !== null ? `D+${Math.abs(dDay)}` : '종료';
+        const pBgMap = {
+          good: d ? '#064E3B' : '#DCFCE7',
+          warn: d ? '#78350F' : '#FEF3C7',
+          muted: d ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+        };
+        const pFgMap = {
+          good: d ? '#6EE7B7' : '#166534',
+          warn: d ? '#FCD34D' : '#92400E',
+          muted: c.muted,
+        };
+        const pastCards = pastEventsList.map(ev => {
           const rev = pastReviewsMap[String(ev.id)];
           const stList = Array.isArray(ev.stocks) ? ev.stocks : [];
+          const pStrat = buildPastEventStrategy(ev, rev, stList, byCode);
+          return { ev, rev, stList, pStrat, sortScore: pStrat ? pStrat.score : -1 };
+        }).sort((a, b) => (b.sortScore - a.sortScore) || String(b.ev.event_date || '').localeCompare(String(a.ev.event_date || '')));
+
+        pastCards.forEach(({ ev, rev, stList, pStrat }, pIdx) => {
+          const dDay = calcDDay(ev.event_date);
+          const dLabel = dDay !== null ? `D+${Math.abs(dDay)}` : '종료';
           const preCol = rev && rev.pre_ret_pct > 0 ? c.up : (rev && rev.pre_ret_pct < 0 ? c.down : c.text);
           const postCol = rev && rev.post_ret_pct > 0 ? c.up : (rev && rev.post_ret_pct < 0 ? c.down : c.text);
+          const rankedChips = pStrat ? pStrat.rankedStocks : stList.map(s => {
+            const sw = byCode[String(s.code)];
+            return { code: String(s.code), name: sw ? sw.name : (s.name || s.code), flag: isUsSwingCode(s.code, sw || s) ? '🇺🇸' : '🇰🇷', pre: null };
+          });
           html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="${tileStyle} opacity:0.85;">종료 · 복기</span>
+                  <span class="text-[10px] font-black opacity-55 tabular">#${pIdx + 1}</span>
+                  ${pStrat
+                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${pBgMap[pStrat.pattern.tone]}; color:${pFgMap[pStrat.pattern.tone]};">${pStrat.pattern.badge}</span>`
+                    : `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="${tileStyle} opacity:0.85;">종료 · 복기</span>`}
                   <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
                 </div>
                 <div class="text-[14.5px] font-black mt-1 leading-snug">${escHoldHtml(ev.title)}</div>
               </div>
               <div class="text-right shrink-0">
-                <div class="text-xs font-black tabular">${dLabel}</div>
-                <div class="text-[10px] font-bold opacity-55 tabular mt-0.5">${escHoldHtml(ev.event_date || '')}</div>
+                ${pStrat ? `<div class="text-base font-black tabular leading-none">복기 ${pStrat.score}점</div>` : ''}
+                <div class="text-[11px] font-extrabold tabular ${pStrat ? 'mt-1' : ''}">${dLabel} <span class="text-[9.5px] font-bold opacity-55">(${escHoldHtml(ev.event_date || '')})</span></div>
               </div>
             </div>
             ${rev ? `<div class="grid grid-cols-2 gap-2 text-[11px] tabular">
@@ -4996,15 +5173,18 @@ function renderSwingView() {
                 <div class="font-black mt-0.5" style="color:${postCol}">${rev.post_ret_pct !== null && rev.post_ret_pct !== undefined ? fmtSigned(rev.post_ret_pct, '%') : '집계 전'}</div>
               </div>
             </div>` : `<div class="text-[10.5px] font-bold opacity-60 px-2.5 py-1.5 rounded-xl" style="${tileStyle}">복기 수익률 집계 대기 중 (스윙 배치 실행 후 표시)</div>`}
+            ${pStrat ? `<div class="text-[10.5px] font-semibold px-2.5 py-2 rounded-xl space-y-1 leading-relaxed" style="${tileStyle}">
+              <div class="font-bold">🧭 ${escHoldHtml(pStrat.comment)}</div>
+              ${pStrat.nextLeaderLine ? `<div class="text-[10px] font-extrabold opacity-80 tabular">${escHoldHtml(pStrat.nextLeaderLine)}</div>` : ''}
+            </div>` : ''}
             <div class="flex flex-wrap gap-1.5">
-              ${stList.map(s => {
-                const sw = byCode[String(s.code)];
-                const isUs = isUsSwingCode(s.code, sw || s);
-                const flag = isUs ? '🇺🇸 ' : '🇰🇷 ';
-                const nm = sw ? sw.name : (s.name || s.code);
-                const sr = rev?.stock_rets?.[String(s.code)];
-                const rTxt = sr ? ` · ${fmtSigned(sr.pre, '%')}` : '';
-                return `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${tileStyle}">${flag}${escHoldHtml(nm)}${rTxt} →</button>`;
+              ${rankedChips.map((item, idx) => {
+                const rTxt = item.pre !== null ? ` · ${fmtSigned(item.pre, '%')}` : '';
+                const rankPrefix = item.pre !== null ? `${idx + 1}위 ` : '';
+                const chipStyle = (idx === 0 && item.pre !== null && item.pre > 0)
+                  ? (d ? 'background:rgba(16,185,129,0.18); border:1.5px solid #34D399; color:#A7F3D0;' : 'background:#ECFDF5; border:1.5px solid #059669; color:#065F46;')
+                  : tileStyle;
+                return `<button type="button" data-swing-open="${escHoldHtml(item.code)}" data-swing-name="${escHoldHtml(item.name)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${chipStyle}">${rankPrefix}${item.flag} ${escHoldHtml(item.name)}${rTxt} →</button>`;
               }).join('')}
             </div>
           </div>`;
@@ -5020,6 +5200,8 @@ function renderSwingView() {
         const matched = ev._matched || stList.map(s => byCode[String(s.code)]);
         const evSt = evalEventStatus(dDay, matched);
         const evSc = ev._evScoreObj || { total: 0, line: '' };
+        const rankedUp = rankEventStocks(stList, byCode);
+        const evStrat = buildEventStrategy(ev, dDay, rankedUp, evHistMap[String(ev.id)], evSc);
         const bgMap = {
           good: d ? '#064E3B' : '#DCFCE7',
           warn: d ? '#78350F' : '#FEF3C7',
@@ -5056,9 +5238,14 @@ function renderSwingView() {
             </div>
           </div>
           ${ev.summary ? `<div class="text-[11px] font-semibold opacity-75 leading-relaxed">${escHoldHtml(ev.summary)}</div>` : ''}
-          <div class="text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl space-y-0.5" style="${tileStyle}">
-            <div>💡 ${escHoldHtml(evSt.tip)}</div>
-            ${evSc.line ? `<div class="text-[10px] font-extrabold opacity-75 tabular">📊 ${escHoldHtml(evSc.line)}</div>` : ''}
+          <div class="text-[10.5px] font-semibold px-2.5 py-2 rounded-xl space-y-1 leading-relaxed" style="${tileStyle}">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-black" style="background:${bgMap[evStrat.grade.tone]}; color:${fgMap[evStrat.grade.tone]};">${evStrat.grade.badge}</span>
+              <span class="text-[9.5px] font-bold opacity-65 tabular">${escHoldHtml(evStrat.scoreBreakdown)}</span>
+            </div>
+            <div class="font-bold">🧭 ${escHoldHtml(evStrat.tactic)}</div>
+            <div class="text-[10px] font-extrabold opacity-85 tabular">${escHoldHtml(evStrat.leaderLine)}</div>
+            ${evSc.line ? `<div class="text-[9.5px] font-bold opacity-65 tabular">📊 ${escHoldHtml(evSc.line)}</div>` : ''}
           </div>
           <div class="flex flex-wrap gap-1.5">
             ${stList.map(s => {
