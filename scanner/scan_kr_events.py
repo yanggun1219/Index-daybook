@@ -296,11 +296,21 @@ def build_official_events(templates: list[dict], today: date, horizon_days: int 
         title = tpl["title"]
         if str(chosen_yr) not in title:
             title = f"{title} {chosen_yr}"
+        prev_dates = []
+        for back in (1, 2, 3):
+            py = chosen_yr - back
+            p_iso = fixed_map.get(str(py))
+            if not p_iso and tpl.get("date_rule") == "kr_yearend_div":
+                p_iso = calc_kr_yearend_div_date(py).isoformat()
+            if p_iso:
+                prev_dates.append(p_iso)
         out.append({
             "id": f"{tpl['id']}_{chosen_yr}",
             "title": title,
             "category": tpl["category"],
             "event_date": chosen_dt.isoformat(),
+            "prev_event_date": prev_dates[0] if prev_dates else "",
+            "prev_event_dates": prev_dates,
             "date_note": tpl.get("date_note") or "공식 정례 일정",
             "summary": tpl.get("summary") or "",
             "source_type": "official",
@@ -309,6 +319,67 @@ def build_official_events(templates: list[dict], today: date, horizon_days: int 
             "stocks": list(tpl.get("stocks") or []),
         })
     return out
+
+
+
+
+def build_recent_past_events(
+    templates: list[dict], today: date, existing_data: dict, lookback_days: int = 90
+) -> list[dict]:
+    """최근 lookback_days(기본 90일) 이내 종료된 공식·IPO·공시 이벤트를 복기용으로 수집."""
+    start_dt = today - timedelta(days=lookback_days)
+    by_id = {}
+
+    # 1) 공식 정례 캘린더에서 최근 90일 이내 종료된 일정
+    for tpl in templates:
+        fixed_map = tpl.get("fixed_dates") or {}
+        for yr in (today.year, today.year - 1):
+            f_str = fixed_map.get(str(yr))
+            if not f_str and tpl.get("date_rule") == "kr_yearend_div":
+                f_str = calc_kr_yearend_div_date(yr).isoformat()
+            if not f_str:
+                continue
+            try:
+                dt = date.fromisoformat(f_str)
+            except Exception:
+                continue
+            if start_dt <= dt < today:
+                eid = f"{tpl['id']}_{yr}"
+                title = tpl["title"]
+                if str(yr) not in title:
+                    title = f"{title} {yr}"
+                by_id[eid] = {
+                    "id": eid,
+                    "title": title,
+                    "category": tpl["category"],
+                    "event_date": dt.isoformat(),
+                    "date_note": tpl.get("date_note") or "공식 정례 일정",
+                    "summary": tpl.get("summary") or "",
+                    "source_type": "official",
+                    "source_url": tpl.get("official_url") or "",
+                    "is_estimated": False,
+                    "stocks": list(tpl.get("stocks") or []),
+                }
+
+    # 2) 기존 events.json / recent_past_events에서 최근 90일 이내 종료된 DART/IPO/수동 일정 보존
+    prev_pool = list(existing_data.get("events") or []) + list(existing_data.get("recent_past_events") or [])
+    for e in prev_pool:
+        if not isinstance(e, dict) or not e.get("id"):
+            continue
+        eid = str(e["id"])
+        if eid in by_id:
+            continue
+        dt_s = str(e.get("event_date") or "").strip()
+        try:
+            dt = date.fromisoformat(dt_s)
+        except Exception:
+            continue
+        if start_dt <= dt < today:
+            by_id[eid] = e
+
+    out = list(by_id.values())
+    out.sort(key=lambda x: str(x.get("event_date") or "0000-00-00"), reverse=True)
+    return out[:25]
 
 
 def _parse_usd_millions(val_str: str) -> float:
@@ -606,6 +677,8 @@ def main():
     merged = manual_events + official_events + us_ipos + kr_ipos + dart_events
     merged.sort(key=lambda x: str(x.get("event_date") or "9999-12-31"))
 
+    recent_past = build_recent_past_events(templates, today, existing, lookback_days=90)
+
     payload = {
         "updated_kst": now.strftime("%Y-%m-%d %H:%M KST"),
         "mode": "fact_4source",
@@ -615,8 +688,10 @@ def main():
             "kr_ipo": len(kr_ipos),
             "dart": len(dart_events),
             "manual": len(manual_events),
+            "recent_past": len(recent_past),
         },
         "events": merged,
+        "recent_past_events": recent_past,
     }
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(

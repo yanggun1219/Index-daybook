@@ -282,7 +282,7 @@ def sma(vals: list[float], n: int):
 
 def fetch_yahoo_daily_rows(ticker: str) -> list[tuple]:
     """Yahoo Finance v8 chart API에서 최근 2년 일봉 [(YYYYMMDD, o, h, l, c, v), ...] 반환."""
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=2y&interval=1d&includeAdjustedClose=true"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=5y&interval=1d&includeAdjustedClose=true"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     data = None
     for attempt in range(2):
@@ -477,7 +477,7 @@ def load_us_event_tickers(events_path: Path) -> dict[str, str]:
         return out
     try:
         ed = json.loads(events_path.read_text(encoding="utf-8"))
-        for ev in (ed.get("events") or []):
+        for ev in (list(ed.get("events") or []) + list(ed.get("recent_past_events") or [])):
             for st in (ev.get("stocks") or []):
                 c = str(st.get("code") or "").strip().upper()
                 n = str(st.get("name") or c).strip()
@@ -499,7 +499,7 @@ def _find_close_on_or_before(rows, target_yyyymmdd: str):
 
 
 def compute_us_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
-    """events.json 각 이벤트에 연결된 미국 종목의 작년 동일 시기(D-30 -> D-3) 실제 수익률 계산."""
+    """events.json 각 이벤트 연결 미국 종목의 최근 3개년 실제 개막일 기준(D-30 -> D-3) 가중 수익률 계산 (50%:30%:20%)."""
     if not events_path.is_file():
         return {}
     try:
@@ -507,6 +507,7 @@ def compute_us_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
     except Exception:
         return {}
 
+    weights_tpl = [0.50, 0.30, 0.20]
     out = {}
     for ev in events:
         if not isinstance(ev, dict):
@@ -519,15 +520,103 @@ def compute_us_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
             ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
         except Exception:
             continue
-        prev_ev_dt = ev_dt - timedelta(days=365)
-        start_ymd = (prev_ev_dt - timedelta(days=30)).strftime("%Y%m%d")
-        end_ymd = (prev_ev_dt - timedelta(days=3)).strftime("%Y%m%d")
 
         cat = str(ev.get("category") or "")
         title = str(ev.get("title") or "")
         is_recurring = (cat in RECURRING_CATS) or bool(RECURRING_TITLE_RE.search(title))
 
-        rets = []
+        raw_prevs = ev.get("prev_event_dates")
+        prev_list = []
+        prev_exact = False
+        if isinstance(raw_prevs, list) and raw_prevs:
+            for s in raw_prevs[:3]:
+                ss_str = str(s or "").strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", ss_str):
+                    prev_list.append(ss_str)
+            if prev_list:
+                prev_exact = True
+        if not prev_list:
+            p1 = str(ev.get("prev_event_date") or "").strip()
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p1):
+                prev_list = [p1]
+                prev_exact = True
+            else:
+                prev_list = [(ev_dt - timedelta(days=365)).strftime("%Y-%m-%d")]
+
+        yearly = []
+        for p_str in prev_list:
+            try:
+                p_dt = datetime.strptime(p_str, "%Y-%m-%d")
+            except Exception:
+                continue
+            start_ymd = (p_dt - timedelta(days=30)).strftime("%Y%m%d")
+            end_ymd = (p_dt - timedelta(days=3)).strftime("%Y%m%d")
+            rets = []
+            for st in (ev.get("stocks") or []):
+                code = str(st.get("code") or "").strip().upper()
+                rows = rows_by_code.get(code)
+                if not rows:
+                    continue
+                c0 = _find_close_on_or_before(rows, start_ymd)
+                c1 = _find_close_on_or_before(rows, end_ymd)
+                if c0 and c1 and c0 > 0:
+                    rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+            if rets:
+                yearly.append({
+                    "year": p_dt.year,
+                    "date": p_str,
+                    "avg_ret_pct": round(sum(rets) / len(rets), 2),
+                    "win_cnt": sum(1 for x in rets if x > 0),
+                    "total_cnt": len(rets),
+                    "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+                })
+
+        if yearly:
+            ws = [weights_tpl[i] if i < len(weights_tpl) else 0.15 for i in range(len(yearly))]
+            w_sum = sum(ws)
+            w_avg = round(sum(y["avg_ret_pct"] * w for y, w in zip(yearly, ws)) / w_sum, 2)
+            out[eid] = {
+                "is_recurring": is_recurring,
+                "avg_ret_pct": w_avg,
+                "win_cnt": yearly[0]["win_cnt"],
+                "total_cnt": yearly[0]["total_cnt"],
+                "years_cnt": len(yearly),
+                "years_win": sum(1 for y in yearly if y["avg_ret_pct"] > 0),
+                "yearly": yearly,
+                "window": yearly[0]["window"],
+                "prev_event_date": yearly[0]["date"],
+                "prev_date_exact": prev_exact,
+            }
+    return out
+
+
+def compute_us_past_event_reviews(events_path: Path, rows_by_code: dict) -> dict:
+    """recent_past_events 연결 미국 종목의 실제 D-30->D-3 및 행사 후(D-3->D+5) 복기 성적 계산."""
+    if not events_path.is_file():
+        return {}
+    try:
+        past_evs = (json.loads(events_path.read_text(encoding="utf-8")).get("recent_past_events") or [])
+    except Exception:
+        return {}
+
+    out = {}
+    for ev in past_evs:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip()
+        dt_str = str(ev.get("event_date") or "").strip()
+        if not eid or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_str):
+            continue
+        try:
+            ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
+        except Exception:
+            continue
+        start_ymd = (ev_dt - timedelta(days=30)).strftime("%Y%m%d")
+        end_ymd = (ev_dt - timedelta(days=3)).strftime("%Y%m%d")
+        post_ymd = (ev_dt + timedelta(days=5)).strftime("%Y%m%d")
+
+        pre_rets, post_rets = [], []
+        stock_rets = {}
         for st in (ev.get("stocks") or []):
             code = str(st.get("code") or "").strip().upper()
             rows = rows_by_code.get(code)
@@ -535,19 +624,24 @@ def compute_us_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
                 continue
             c0 = _find_close_on_or_before(rows, start_ymd)
             c1 = _find_close_on_or_before(rows, end_ymd)
+            c2 = _find_close_on_or_before(rows, post_ymd) or rows[-1][4]
             if c0 and c1 and c0 > 0:
-                rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+                pr = round(((c1 / c0) - 1.0) * 100.0, 2)
+                po = round(((c2 / c1) - 1.0) * 100.0, 2) if (c2 and c1 > 0) else None
+                pre_rets.append(pr)
+                if po is not None:
+                    post_rets.append(po)
+                stock_rets[code] = {"pre": pr, "post": po}
 
-        if rets:
+        if pre_rets:
             out[eid] = {
-                "is_recurring": is_recurring,
-                "avg_ret_pct": round(sum(rets) / len(rets), 2),
-                "win_cnt": sum(1 for x in rets if x > 0),
-                "total_cnt": len(rets),
-                "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+                "pre_ret_pct": round(sum(pre_rets) / len(pre_rets), 2),
+                "post_ret_pct": round(sum(post_rets) / len(post_rets), 2) if post_rets else None,
+                "win_cnt": sum(1 for x in pre_rets if x > 0),
+                "total_cnt": len(pre_rets),
+                "stock_rets": stock_rets,
             }
     return out
-
 
 def main():
     out_path = Path(os.environ.get("SWING_US_OUT_PATH", "swing_us.json"))
@@ -633,6 +727,7 @@ def main():
         "items": scored[:40],
         "by_code": by_code,
         "event_history": compute_us_event_history_map(events_path, rows_by_code),
+        "past_reviews": compute_us_past_event_reviews(events_path, rows_by_code),
     }
 
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

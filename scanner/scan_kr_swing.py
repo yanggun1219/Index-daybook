@@ -229,7 +229,7 @@ def load_event_codes(events_path: Path):
         return codes
     try:
         ed = json.loads(events_path.read_text(encoding="utf-8"))
-        for ev in (ed.get("events") or []):
+        for ev in (list(ed.get("events") or []) + list(ed.get("recent_past_events") or [])):
             for st in (ev.get("stocks") or []):
                 c = str(st.get("code") or "").strip()
                 n = str(st.get("name") or c).strip()
@@ -261,7 +261,7 @@ def _find_close_on_or_before(rows, target_yyyymmdd: str):
 
 
 def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
-    """events.json 각 이벤트의 작년 동일 시기(D-30 -> D-3) 실제 수익률을 네이버 일봉으로 계산"""
+    """events.json 각 이벤트의 최근 3개년 실제 개막일 기준(D-30 -> D-3) 가중 수익률 계산 (50%:30%:20%)"""
     if not events_path.is_file():
         return {}
     try:
@@ -270,6 +270,7 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
     except Exception:
         return {}
 
+    weights_tpl = [0.50, 0.30, 0.20]
     out = {}
     for ev in events:
         if not isinstance(ev, dict):
@@ -282,35 +283,72 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
             ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
         except Exception:
             continue
-        # 1년 전 동일 날짜 기준 D-30 -> D-3
-        prev_ev_dt = ev_dt - timedelta(days=365)
-        start_ymd = (prev_ev_dt - timedelta(days=30)).strftime("%Y%m%d")
-        end_ymd = (prev_ev_dt - timedelta(days=3)).strftime("%Y%m%d")
 
         cat = str(ev.get("category") or "")
         title = str(ev.get("title") or "")
         is_recurring = (cat in RECURRING_CATS) or bool(RECURRING_TITLE_RE.search(title))
 
-        rets = []
-        for st in (ev.get("stocks") or []):
-            code = str(st.get("code") or "").strip()
-            rows = rows_by_code.get(code)
-            if not rows:
-                continue
-            c0 = _find_close_on_or_before(rows, start_ymd)
-            c1 = _find_close_on_or_before(rows, end_ymd)
-            if c0 and c1 and c0 > 0:
-                rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+        raw_prevs = ev.get("prev_event_dates")
+        prev_list = []
+        prev_exact = False
+        if isinstance(raw_prevs, list) and raw_prevs:
+            for s in raw_prevs[:3]:
+                ss_str = str(s or "").strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", ss_str):
+                    prev_list.append(ss_str)
+            if prev_list:
+                prev_exact = True
+        if not prev_list:
+            p1 = str(ev.get("prev_event_date") or "").strip()
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p1):
+                prev_list = [p1]
+                prev_exact = True
+            else:
+                prev_list = [(ev_dt - timedelta(days=365)).strftime("%Y-%m-%d")]
 
-        if rets:
-            avg_ret = round(sum(rets) / len(rets), 2)
-            win_cnt = sum(1 for x in rets if x > 0)
+        yearly = []
+        for p_str in prev_list:
+            try:
+                p_dt = datetime.strptime(p_str, "%Y-%m-%d")
+            except Exception:
+                continue
+            start_ymd = (p_dt - timedelta(days=30)).strftime("%Y%m%d")
+            end_ymd = (p_dt - timedelta(days=3)).strftime("%Y%m%d")
+            rets = []
+            for st in (ev.get("stocks") or []):
+                code = str(st.get("code") or "").strip()
+                rows = rows_by_code.get(code)
+                if not rows:
+                    continue
+                c0 = _find_close_on_or_before(rows, start_ymd)
+                c1 = _find_close_on_or_before(rows, end_ymd)
+                if c0 and c1 and c0 > 0:
+                    rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+            if rets:
+                yearly.append({
+                    "year": p_dt.year,
+                    "date": p_str,
+                    "avg_ret_pct": round(sum(rets) / len(rets), 2),
+                    "win_cnt": sum(1 for x in rets if x > 0),
+                    "total_cnt": len(rets),
+                    "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+                })
+
+        if yearly:
+            ws = [weights_tpl[i] if i < len(weights_tpl) else 0.15 for i in range(len(yearly))]
+            w_sum = sum(ws)
+            w_avg = round(sum(y["avg_ret_pct"] * w for y, w in zip(yearly, ws)) / w_sum, 2)
             out[eid] = {
                 "is_recurring": is_recurring,
-                "avg_ret_pct": avg_ret,
-                "win_cnt": win_cnt,
-                "total_cnt": len(rets),
-                "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
+                "avg_ret_pct": w_avg,
+                "win_cnt": yearly[0]["win_cnt"],
+                "total_cnt": yearly[0]["total_cnt"],
+                "years_cnt": len(yearly),
+                "years_win": sum(1 for y in yearly if y["avg_ret_pct"] > 0),
+                "yearly": yearly,
+                "window": yearly[0]["window"],
+                "prev_event_date": yearly[0]["date"],
+                "prev_date_exact": prev_exact,
             }
         else:
             out[eid] = {
@@ -318,10 +356,67 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
                 "avg_ret_pct": None,
                 "win_cnt": 0,
                 "total_cnt": 0,
+                "years_cnt": 0,
+                "years_win": 0,
+                "yearly": [],
                 "window": None,
             }
     return out
 
+
+def compute_past_event_reviews(events_path: Path, rows_by_code: dict) -> dict:
+    """recent_past_events(최근 90일 종료 이벤트)의 실제 D-30->D-3 및 행사 후(D-3->D+5) 복기 성적 계산"""
+    if not events_path.is_file():
+        return {}
+    try:
+        data = json.loads(events_path.read_text(encoding="utf-8"))
+        past_evs = data.get("recent_past_events") or []
+    except Exception:
+        return {}
+
+    out = {}
+    for ev in past_evs:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip()
+        dt_str = str(ev.get("event_date") or "").strip()
+        if not eid or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dt_str):
+            continue
+        try:
+            ev_dt = datetime.strptime(dt_str, "%Y-%m-%d")
+        except Exception:
+            continue
+        start_ymd = (ev_dt - timedelta(days=30)).strftime("%Y%m%d")
+        end_ymd = (ev_dt - timedelta(days=3)).strftime("%Y%m%d")
+        post_ymd = (ev_dt + timedelta(days=5)).strftime("%Y%m%d")
+
+        pre_rets, post_rets = [], []
+        stock_rets = {}
+        for st in (ev.get("stocks") or []):
+            code = str(st.get("code") or "").strip()
+            rows = rows_by_code.get(code)
+            if not rows:
+                continue
+            c0 = _find_close_on_or_before(rows, start_ymd)
+            c1 = _find_close_on_or_before(rows, end_ymd)
+            c2 = _find_close_on_or_before(rows, post_ymd) or rows[-1][4]
+            if c0 and c1 and c0 > 0:
+                pr = round(((c1 / c0) - 1.0) * 100.0, 2)
+                po = round(((c2 / c1) - 1.0) * 100.0, 2) if (c2 and c1 > 0) else None
+                pre_rets.append(pr)
+                if po is not None:
+                    post_rets.append(po)
+                stock_rets[code] = {"pre": pr, "post": po}
+
+        if pre_rets:
+            out[eid] = {
+                "pre_ret_pct": round(sum(pre_rets) / len(pre_rets), 2),
+                "post_ret_pct": round(sum(post_rets) / len(post_rets), 2) if post_rets else None,
+                "win_cnt": sum(1 for x in pre_rets if x > 0),
+                "total_cnt": len(pre_rets),
+                "stock_rets": stock_rets,
+            }
+    return out
 
 def main():
     out_path = Path(os.environ.get("SWING_OUT_PATH", "swing.json"))
@@ -346,7 +441,7 @@ def main():
             prev_cons_map = {}
 
     print("[1/3] Fetching KODEX 200 (069500) benchmark & liquid KR universe...")
-    bench_rows = fetch_daily_rows("069500", days_back=465)
+    bench_rows = fetch_daily_rows("069500", days_back=1220)
     if len(bench_rows) < 65:
         print("[WARN] Benchmark rows insufficient — keeping existing swing.json")
         return
@@ -379,7 +474,7 @@ def main():
     def _process(item):
         code = item["code"]
         try:
-            rows = fetch_daily_rows(code, days_back=465)
+            rows = fetch_daily_rows(code, days_back=1220)
             if len(rows) < 65:
                 return None
             flow_rows = fetch_flow_20d(code)
