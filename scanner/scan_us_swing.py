@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 지수 관측소 · 미국 스윙/중장기(4~12주) 점수판 배치 스캐너 (화~토 07:30 KST, 미국 장 마감 후)
-- Yahoo Finance v8 chart API(무료, 키 불필요)로 SPY 벤치마크 + 미국 대표 대형주 ~65종목 + events.json 미국 티커 스캔
+- 1단계: Nasdaq 공식 전종목 스크리너(~6,500종목)에서 시총($2B↑)·주가($10↑)·거래대금($30M↑) 필터 후 시총/거래대금/강세 상위 동적 추출 (+ Yahoo 스크리너 폴백)
+- 2단계: 핵심 주도주 62종목 + events.json 미국 티커 + 1단계 동적 후보(최대 180종목)를 Yahoo Finance v8 chart API로 정밀 채점
 - 한국 스윙 점수판(100점)과 동일한 척도:
   추세(30) + SPY 대비 RS(25) + 52주 신고가(15) + 20일 거래량 매집(20) + 시장/안정(10)
 - events.json에 연결된 미국 종목의 1년 전 동일 시기(D-30 -> D-3) 실제 수익률도 함께 계산
@@ -11,6 +12,7 @@
 import json
 import os
 import re
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -97,6 +99,181 @@ RECURRING_TITLE_RE = re.compile(
 )
 
 
+
+SKIP_SYM_RE = re.compile(r"(\^|=|\.|/|W$|R$|U$|WS$)")
+SKIP_NAME_RE = re.compile(
+    r"\b(ETF|ETN|Trust|Fund|Acquisition|SPAC|Warrant|Preferred|Depositary|Notes|Bond|ProShares|Direxion|iShares|Vanguard|SPDR|Invesco|UltraPro|2x|3x|Inverse|Short)\b",
+    re.IGNORECASE,
+)
+US_CORE_MAP = {t: (nm, sec) for (t, nm, sec) in US_CORE_UNIVERSE}
+
+SECTOR_KO_MAP = {
+    "technology": "테크·IT",
+    "health care": "헬스케어·바이오",
+    "healthcare": "헬스케어·바이오",
+    "finance": "금융",
+    "financial services": "금융",
+    "industrials": "산업재·방산",
+    "consumer discretionary": "소비재",
+    "consumer cyclical": "소비재",
+    "consumer staples": "필수소비재",
+    "consumer defensive": "필수소비재",
+    "energy": "에너지",
+    "utilities": "유틸리티·전력",
+    "communication services": "통신·미디어",
+    "telecommunications": "통신·미디어",
+    "basic materials": "소재",
+    "real estate": "리츠·부동산",
+}
+
+
+def parse_num(val, default=0.0) -> float:
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().replace(",", "").replace("$", "").replace("%", "").replace("+", "")
+    if not s or s in ("--", "N/A", "nan", "None"):
+        return default
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def normalize_us_sector(raw_sector: str, sym: str) -> str:
+    if sym in US_CORE_MAP:
+        return US_CORE_MAP[sym][1]
+    k = str(raw_sector or "").strip().lower()
+    return SECTOR_KO_MAP.get(k, "미국")
+
+
+def fetch_json(url: str, timeout: float = 12.0, extra_headers: dict | None = None):
+    headers = {"User-Agent": UA, "Accept": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _clean_us_name(sym: str, raw_name: str) -> str:
+    if sym in US_CORE_MAP:
+        return US_CORE_MAP[sym][0]
+    s = str(raw_name or sym).strip()
+    for sep in (" Common Stock", " Ordinary Shares", " Class A", " Class C", " American Depositary", " Inc.", " Inc", " Corp.", " Corp", " Corporation", " Holdings", " Limited", " Ltd.", " Ltd", " plc", " PLC", " N.V."):
+        if sep in s:
+            s = s.split(sep)[0].strip()
+    return (s.rstrip(",.- ") or sym)[:24]
+
+
+def extract_swing_candidates_from_nasdaq_rows(rows: list[dict]) -> list[tuple[str, str, str, float]]:
+    """Nasdaq 전종목 rows에서 스윙 적합 중대형·고유동성 후보(sym, name, sector, priority_score) 추출."""
+    liquid = []
+    for r in (rows or []):
+        sym = str(r.get("symbol") or "").strip().upper()
+        name = str(r.get("name") or "").strip()
+        if not sym or len(sym) > 5 or not re.fullmatch(r"[A-Z]+", sym) or SKIP_SYM_RE.search(sym):
+            continue
+        if SKIP_NAME_RE.search(name):
+            continue
+        price = parse_num(r.get("lastsale"))
+        pct = parse_num(r.get("pctchange"))
+        vol = parse_num(r.get("volume"))
+        mcap = parse_num(r.get("marketCap"))
+        # 스윙 노이즈(동전주·초소형 잡주) 차단: 주가 $10↑, 시총 $2B↑(제공 시), 일 거래대금 $30M↑
+        if price < 10.0 or vol < 300_000:
+            continue
+        if mcap > 0 and mcap < 2_000_000_000:
+            continue
+        dvol_m = (price * vol) / 1e6
+        if dvol_m < 30.0:
+            continue
+        liquid.append((sym, name, str(r.get("sector") or ""), mcap, dvol_m, pct))
+
+    # 1) 시총 상위 80 + 2) 거래대금 상위 70 + 3) 건전 강세(+0.5%~+12%, 시총 $5B↑, 거래대금 $50M↑) 상위 35
+    top_cap = sorted(liquid, key=lambda x: x[3], reverse=True)[:80]
+    top_dvol = sorted(liquid, key=lambda x: x[4], reverse=True)[:70]
+    top_mom = sorted(
+        [x for x in liquid if 0.5 <= x[5] <= 12.0 and x[4] >= 50.0 and (x[3] == 0 or x[3] >= 5_000_000_000)],
+        key=lambda x: x[4] * (1.0 + x[5] * 0.15),
+        reverse=True,
+    )[:35]
+
+    picked = {}
+    for sym, name, sec, mcap, dvol_m, pct in top_cap + top_dvol + top_mom:
+        if sym not in picked:
+            picked[sym] = (_clean_us_name(sym, name), normalize_us_sector(sec, sym), dvol_m + (mcap / 1e9) * 0.5)
+    return sorted([(sym, v[0], v[1], v[2]) for sym, v in picked.items()], key=lambda x: x[3], reverse=True)
+
+
+def fetch_dynamic_us_swing_candidates(events_path: Path, max_candidates: int = 180):
+    """1단계: 미국 전종목(Nasdaq 스크리너 + Yahoo 폴백)에서 스윙 후보를 동적 수집하고 코어·이벤트와 병합."""
+    universe_total = len(US_CORE_UNIVERSE)
+    dynamic_list = []
+
+    # A) Nasdaq 공식 전종목 스크리너 (~6,500종목)
+    try:
+        nq_url = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=6500&download=true"
+        j = fetch_json(
+            nq_url,
+            timeout=15.0,
+            extra_headers={"Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"},
+        )
+        rows = ((j.get("data") or {}).get("rows")) or []
+        if rows:
+            universe_total = max(universe_total, len(rows))
+            dynamic_list = extract_swing_candidates_from_nasdaq_rows(rows)
+            print(f"      [Nasdaq] Screened {len(rows)} US stocks -> {len(dynamic_list)} swing-grade dynamic leaders")
+    except Exception as e:
+        print(f"      [INFO] Nasdaq screener skipped ({e}), using Yahoo screeners + core.")
+
+    # B) Yahoo Finance 스크리너 보강/폴백
+    if len(dynamic_list) < 60:
+        seen_d = {x[0] for x in dynamic_list}
+        for scr_id in ("most_actives", "day_gainers"):
+            try:
+                y_url = f"https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds={scr_id}&count=40"
+                yj = fetch_json(y_url, timeout=8.0)
+                quotes = (((yj.get("finance") or {}).get("result") or [{}])[0]).get("quotes") or []
+                for q in quotes:
+                    sym = str(q.get("symbol") or "").strip().upper()
+                    if not sym or sym in seen_d or not re.fullmatch(r"[A-Z]{1,5}", sym) or SKIP_SYM_RE.search(sym):
+                        continue
+                    if q.get("quoteType") not in ("EQUITY", None):
+                        continue
+                    price = parse_num(q.get("regularMarketPrice"))
+                    if price < 10.0:
+                        continue
+                    raw_nm = str(q.get("shortName") or q.get("longName") or sym)
+                    if SKIP_NAME_RE.search(raw_nm):
+                        continue
+                    seen_d.add(sym)
+                    dynamic_list.append((sym, _clean_us_name(sym, raw_nm), normalize_us_sector(q.get("sector") or "", sym), 100.0))
+            except Exception:
+                continue
+
+    # C) 병합 순서: 1) 이벤트 연결 미국 티커(필수) -> 2) 코어 62종목(한글명 유지) -> 3) 동적 추출 상위 (총 최대 max_candidates)
+    cand_map = {}
+    for t, nm in load_us_event_tickers(events_path).items():
+        if t in US_CORE_MAP:
+            cand_map[t] = (t, US_CORE_MAP[t][0], US_CORE_MAP[t][1])
+        else:
+            cand_map[t] = (t, nm, "미국")
+
+    for t, nm, sec in US_CORE_UNIVERSE:
+        if t not in cand_map:
+            cand_map[t] = (t, nm, sec)
+
+    for sym, nm, sec, _ in dynamic_list:
+        if len(cand_map) >= max_candidates:
+            break
+        if sym not in cand_map:
+            cand_map[sym] = (sym, nm, sec)
+
+    return universe_total, list(cand_map.values())
+
+
 def sma(vals: list[float], n: int):
     if len(vals) < n or n <= 0:
         return None
@@ -107,8 +284,19 @@ def fetch_yahoo_daily_rows(ticker: str) -> list[tuple]:
     """Yahoo Finance v8 chart API에서 최근 2년 일봉 [(YYYYMMDD, o, h, l, c, v), ...] 반환."""
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=2y&interval=1d&includeAdjustedClose=true"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    data = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            break
+        except Exception as exc:
+            if attempt == 0 and "429" in str(exc):
+                time.sleep(1.2)
+                continue
+            raise
+    if not data:
+        return []
     res = ((data.get("chart") or {}).get("result") or [None])[0]
     if not res:
         return []
@@ -386,13 +574,8 @@ def main():
     bench_above_ma60 = bool(bench_ma60 and bench_cur >= bench_ma60)
     bench_dist60 = round(((bench_cur / bench_ma60) - 1.0) * 100.0, 2) if bench_ma60 else 0.0
 
-    cand_map = {t: (t, nm, sec) for (t, nm, sec) in US_CORE_UNIVERSE}
-    for t, nm in load_us_event_tickers(events_path).items():
-        if t not in cand_map:
-            cand_map[t] = (t, nm, "미국")
-
-    candidates = list(cand_map.values())
-    print(f"[2/3] Scoring {len(candidates)} US swing candidates (SPY above 60MA: {bench_above_ma60})...")
+    universe_total, candidates = fetch_dynamic_us_swing_candidates(events_path, max_candidates=180)
+    print(f"[2/3] US Universe {universe_total} -> Scoring {len(candidates)} US swing candidates (SPY above 60MA: {bench_above_ma60})...")
 
     def _work(tup):
         tk, nm, sec = tup
@@ -413,7 +596,7 @@ def main():
 
     scored = []
     rows_by_code = {}
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         futs = [pool.submit(_work, c) for c in candidates]
         for f in as_completed(futs):
             out = f.result()
@@ -445,6 +628,7 @@ def main():
             "dist_ma60_pct": bench_dist60,
             "label": "★ 미국 상승장 (S&P500 60일선 상회)" if bench_above_ma60 else "▼ 미국 조정장 (S&P500 60일선 하회)",
         },
+        "universe_count": universe_total,
         "scanned_count": len(scored),
         "items": scored[:40],
         "by_code": by_code,
