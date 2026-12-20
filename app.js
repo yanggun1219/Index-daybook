@@ -170,6 +170,7 @@ const state = {
   swingError: '',
   eventsData: null,
   eventFormOpen: false,
+  eventShowPast: false,
   holdingsFilter: 'ALL',
   picksData: null,
   picksUsData: null,
@@ -4403,9 +4404,56 @@ function fmtSwingPx(val, isUs) {
 function mergeEventHistoryMaps(krMap, usMap) {
   const out = {};
   const keys = new Set([...Object.keys(krMap || {}), ...Object.keys(usMap || {})]);
+  const weightsTpl = [0.50, 0.30, 0.20];
   keys.forEach(k => {
     const a = krMap && krMap[k];
     const b = usMap && usMap[k];
+    const aY = Array.isArray(a?.yearly) ? a.yearly : [];
+    const bY = Array.isArray(b?.yearly) ? b.yearly : [];
+    if (aY.length || bY.length) {
+      const byYr = new Map();
+      [...aY, ...bY].forEach(row => {
+        if (!row || !row.year) return;
+        const yr = Number(row.year);
+        const cur = byYr.get(yr);
+        const tc = Number(row.total_cnt || 0);
+        if (!cur) {
+          byYr.set(yr, { year: yr, date: row.date || '', sumRet: Number(row.avg_ret_pct || 0) * tc, win_cnt: Number(row.win_cnt || 0), total_cnt: tc, window: row.window || '' });
+        } else {
+          cur.sumRet += Number(row.avg_ret_pct || 0) * tc;
+          cur.win_cnt += Number(row.win_cnt || 0);
+          cur.total_cnt += tc;
+        }
+      });
+      const yearly = Array.from(byYr.values())
+        .filter(x => x.total_cnt > 0)
+        .sort((x, y) => y.year - x.year)
+        .slice(0, 3)
+        .map(x => ({
+          year: x.year,
+          date: x.date,
+          avg_ret_pct: Number((x.sumRet / x.total_cnt).toFixed(2)),
+          win_cnt: x.win_cnt,
+          total_cnt: x.total_cnt,
+          window: x.window,
+        }));
+      if (yearly.length) {
+        const ws = yearly.map((_, idx) => (idx < weightsTpl.length ? weightsTpl[idx] : 0.15));
+        const wSum = ws.reduce((p, q) => p + q, 0);
+        const wAvg = Number((yearly.reduce((acc, y, idx) => acc + y.avg_ret_pct * ws[idx], 0) / wSum).toFixed(2));
+        out[k] = {
+          is_recurring: Boolean(a?.is_recurring || b?.is_recurring),
+          avg_ret_pct: wAvg,
+          win_cnt: yearly[0].win_cnt,
+          total_cnt: yearly[0].total_cnt,
+          years_cnt: yearly.length,
+          years_win: yearly.filter(y => y.avg_ret_pct > 0).length,
+          yearly,
+          window: yearly[0].window,
+        };
+        return;
+      }
+    }
     if (a && b && Number(a.total_cnt || 0) > 0 && Number(b.total_cnt || 0) > 0) {
       const tA = Number(a.total_cnt || 0);
       const tB = Number(b.total_cnt || 0);
@@ -4416,7 +4464,38 @@ function mergeEventHistoryMaps(krMap, usMap) {
         avg_ret_pct: Number(avg.toFixed(2)),
         win_cnt: Number(a.win_cnt || 0) + Number(b.win_cnt || 0),
         total_cnt: tot,
+        years_cnt: 1,
+        years_win: avg > 0 ? 1 : 0,
         window: a.window || b.window || '',
+      };
+    } else if (a) {
+      out[k] = a;
+    } else if (b) {
+      out[k] = b;
+    }
+  });
+  return out;
+}
+
+function mergePastReviewsMaps(krMap, usMap) {
+  const out = {};
+  const keys = new Set([...Object.keys(krMap || {}), ...Object.keys(usMap || {})]);
+  keys.forEach(k => {
+    const a = krMap && krMap[k];
+    const b = usMap && usMap[k];
+    if (a && b && Number(a.total_cnt || 0) > 0 && Number(b.total_cnt || 0) > 0) {
+      const tA = Number(a.total_cnt || 0);
+      const tB = Number(b.total_cnt || 0);
+      const tot = tA + tB;
+      const pre = ((Number(a.pre_ret_pct || 0) * tA) + (Number(b.pre_ret_pct || 0) * tB)) / tot;
+      const hasPost = a.post_ret_pct !== null && a.post_ret_pct !== undefined && b.post_ret_pct !== null && b.post_ret_pct !== undefined;
+      const post = hasPost ? ((Number(a.post_ret_pct) * tA) + (Number(b.post_ret_pct) * tB)) / tot : (a.post_ret_pct ?? b.post_ret_pct ?? null);
+      out[k] = {
+        pre_ret_pct: Number(pre.toFixed(2)),
+        post_ret_pct: post !== null ? Number(Number(post).toFixed(2)) : null,
+        win_cnt: Number(a.win_cnt || 0) + Number(b.win_cnt || 0),
+        total_cnt: tot,
+        stock_rets: { ...(a.stock_rets || {}), ...(b.stock_rets || {}) },
       };
     } else if (a) {
       out[k] = a;
@@ -4478,7 +4557,15 @@ function scoreEventCard(ev, dDay, matchedStocks, histStat) {
       else if (r <= 0) histPts = 15 + r * 1.5;
       else if (r <= 10) histPts = 15 + r * 1.2;
       else histPts = Math.min(30, 27 + (r - 10) * 0.6);
-      histText = `작년 D-30→D-3 ${fmtSigned(r, '%')} (${histStat.win_cnt}/${histStat.total_cnt}상승)`;
+      const yCnt = Number(histStat.years_cnt || 1);
+      const yWin = Number(histStat.years_win || 0);
+      if (yCnt >= 3 && yWin === yCnt) histPts = Math.min(30, histPts + 2);
+      else if (yCnt >= 3 && yWin === 0) histPts = Math.max(0, histPts - 2);
+      if (yCnt >= 2) {
+        histText = `${yCnt}년 가중 D-30→D-3 ${fmtSigned(r, '%')} (${yWin}/${yCnt}년 상승)`;
+      } else {
+        histText = `작년 D-30→D-3 ${fmtSigned(r, '%')} (${histStat.win_cnt}/${histStat.total_cnt}상승)`;
+      }
     } else {
       histPts = Math.max(12, Math.min(18, 15 + r * 0.25));
       histText = `단발성(중립 · 동월 ${fmtSigned(r, '%')})`;
@@ -4825,6 +4912,11 @@ function renderSwingView() {
       return String(a.event_date || '9999').localeCompare(String(b.event_date || '9999'));
     });
     box._renderedEventsMap = new Map(merged.map(e => [String(e.id), e]));
+    const pastEventsList = Array.isArray(state.eventsData?.recent_past_events) ? state.eventsData.recent_past_events : [];
+    const pastReviewsMap = mergePastReviewsMaps(
+      state.swingData && state.swingData.past_reviews,
+      state.swingUsData && state.swingUsData.past_reviews
+    );
 
     html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-center justify-between gap-2">
@@ -4837,11 +4929,12 @@ function renderSwingView() {
       </div>
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="inline-flex items-center gap-1 p-0.5 rounded-xl" style="${tileStyle}">
-          <button type="button" data-ev-sort="SCORE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'SCORE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'SCORE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">🏆 수익기대순</button>
-          <button type="button" data-ev-sort="DATE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${evSortMode === 'DATE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${evSortMode === 'DATE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">📅 일정순</button>
+          <button type="button" data-ev-sort="SCORE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${!state.eventShowPast && evSortMode === 'SCORE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${!state.eventShowPast && evSortMode === 'SCORE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">🏆 수익기대순</button>
+          <button type="button" data-ev-sort="DATE" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${!state.eventShowPast && evSortMode === 'DATE' ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${!state.eventShowPast && evSortMode === 'DATE' ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">📅 일정순</button>
+          <button type="button" id="btn-ev-past-toggle" class="px-2.5 py-1 rounded-lg text-[10.5px] font-black transition-colors" style="background:${state.eventShowPast ? (d ? '#F8FAFC' : '#111827') : 'transparent'}; color:${state.eventShowPast ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">🕘 복기${pastEventsList.length ? ` ${pastEventsList.length}` : ''}</button>
         </div>
         <div class="flex items-center gap-2">
-          ${hiddenIds.size > 0 ? `<button type="button" id="btn-ev-unhide-all" class="text-[10px] font-bold underline opacity-65">숨김 ${hiddenIds.size}건 복원</button>` : ''}
+          ${hiddenIds.size > 0 && !state.eventShowPast ? `<button type="button" id="btn-ev-unhide-all" class="text-[10px] font-bold underline opacity-65">숨김 ${hiddenIds.size}건 복원</button>` : ''}
           ${state.eventsData?.updated_kst ? `<div class="text-[10px] font-bold opacity-55">캘린더 갱신: ${escHoldHtml(state.eventsData.updated_kst)}</div>` : ''}
         </div>
       </div>
@@ -4866,7 +4959,56 @@ function renderSwingView() {
       ` : ''}
     </div>`;
 
-    if (!merged.length) {
+    if (state.eventShowPast) {
+      if (!pastEventsList.length) {
+        html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">최근 90일 이내 종료된 복기 이벤트가 없습니다.</div>`;
+      } else {
+        pastEventsList.forEach(ev => {
+          const dDay = calcDDay(ev.event_date);
+          const dLabel = dDay !== null ? `D+${Math.abs(dDay)}` : '종료';
+          const rev = pastReviewsMap[String(ev.id)];
+          const stList = Array.isArray(ev.stocks) ? ev.stocks : [];
+          const preCol = rev && rev.pre_ret_pct > 0 ? c.up : (rev && rev.pre_ret_pct < 0 ? c.down : c.text);
+          const postCol = rev && rev.post_ret_pct > 0 ? c.up : (rev && rev.post_ret_pct < 0 ? c.down : c.text);
+          html += `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="${tileStyle} opacity:0.85;">종료 · 복기</span>
+                  <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
+                </div>
+                <div class="text-[14.5px] font-black mt-1 leading-snug">${escHoldHtml(ev.title)}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-xs font-black tabular">${dLabel}</div>
+                <div class="text-[10px] font-bold opacity-55 tabular mt-0.5">${escHoldHtml(ev.event_date || '')}</div>
+              </div>
+            </div>
+            ${rev ? `<div class="grid grid-cols-2 gap-2 text-[11px] tabular">
+              <div class="p-2 rounded-xl" style="${tileStyle}">
+                <div class="text-[9.5px] font-bold opacity-60">선취매 실제 (D-30→D-3)</div>
+                <div class="font-black mt-0.5" style="color:${preCol}">${fmtSigned(rev.pre_ret_pct, '%')} <span class="text-[9.5px] font-bold opacity-65">(${rev.win_cnt}/${rev.total_cnt}상승)</span></div>
+              </div>
+              <div class="p-2 rounded-xl" style="${tileStyle}">
+                <div class="text-[9.5px] font-bold opacity-60">행사 후 흐름 (D-3→D+5)</div>
+                <div class="font-black mt-0.5" style="color:${postCol}">${rev.post_ret_pct !== null && rev.post_ret_pct !== undefined ? fmtSigned(rev.post_ret_pct, '%') : '집계 전'}</div>
+              </div>
+            </div>` : `<div class="text-[10.5px] font-bold opacity-60 px-2.5 py-1.5 rounded-xl" style="${tileStyle}">복기 수익률 집계 대기 중 (스윙 배치 실행 후 표시)</div>`}
+            <div class="flex flex-wrap gap-1.5">
+              ${stList.map(s => {
+                const sw = byCode[String(s.code)];
+                const isUs = isUsSwingCode(s.code, sw || s);
+                const flag = isUs ? '🇺🇸 ' : '🇰🇷 ';
+                const nm = sw ? sw.name : (s.name || s.code);
+                const sr = rev?.stock_rets?.[String(s.code)];
+                const rTxt = sr ? ` · ${fmtSigned(sr.pre, '%')}` : '';
+                return `<button type="button" data-swing-open="${escHoldHtml(s.code)}" data-swing-name="${escHoldHtml(nm)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold tabular" style="${tileStyle}">${flag}${escHoldHtml(nm)}${rTxt} →</button>`;
+              }).join('')}
+            </div>
+          </div>`;
+        });
+      }
+    } else if (!merged.length) {
       html += `<div class="rounded-[24px] p-5 text-center text-xs font-bold opacity-65" style="${cardStyle}">등록된 이벤트가 없습니다. 위 <b>+ 이벤트 추가</b>로 관심 일정을 등록하거나 주간 이벤트 수집을 실행해 주세요.</div>`;
     } else {
       merged.forEach((ev, evIdx) => {
@@ -5072,10 +5214,18 @@ function renderSwingView() {
   }
   box.querySelectorAll('[data-ev-sort]').forEach(btn => {
     btn.addEventListener('click', () => {
+      state.eventShowPast = false;
       state.eventSortMode = btn.dataset.evSort || 'SCORE';
       renderSwingView();
     });
   });
+  const bPast = document.getElementById('btn-ev-past-toggle');
+  if (bPast) {
+    bPast.onclick = () => {
+      state.eventShowPast = !state.eventShowPast;
+      renderSwingView();
+    };
+  }
   box.querySelectorAll('[data-ev-pin]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = String(btn.dataset.evPin || '');
