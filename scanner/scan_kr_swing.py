@@ -456,17 +456,18 @@ def main():
         print("[WARN] Universe empty — keeping existing swing.json")
         return
 
-    # 시총 상위 70 + 거래대금 상위 60 + 이벤트 관련주 합집합 (최대 130종목)
+    # 이벤트(예정+복기) 관련주 100% 우선 포함 + 시총 상위 70 + 거래대금 상위 60 (최대 150종목)
     by_cap = universe[:70]
     by_tr = sorted(universe, key=lambda x: x["tr_eok"], reverse=True)[:60]
+    uni_by_code = {x["code"]: x for x in universe}
     cand_map = {}
-    for x in by_cap + by_tr:
-        cand_map[x["code"]] = x
     for ec, en in load_event_codes(events_path).items():
-        if ec not in cand_map:
-            cand_map[ec] = {"code": ec, "name": en, "market": "KOSPI", "price": 0.0, "tr_eok": 0.0}
+        cand_map[ec] = uni_by_code.get(ec) or {"code": ec, "name": en, "market": "KOSPI", "price": 0.0, "tr_eok": 0.0}
+    for x in by_cap + by_tr:
+        if x["code"] not in cand_map:
+            cand_map[x["code"]] = x
 
-    candidates = list(cand_map.values())[:135]
+    candidates = list(cand_map.values())[:150]
     print(f"[2/3] Scoring {len(candidates)} swing candidates (KODEX200 above 60MA: {bench_above_ma60})...")
 
     new_cons_map = dict(prev_cons_map)
@@ -535,6 +536,7 @@ def main():
         "items": scored[:40],
         "by_code": by_code,
         "event_history": compute_event_history_map(events_path, rows_by_code),
+        "past_reviews": compute_past_event_reviews(events_path, rows_by_code),
     }
 
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
