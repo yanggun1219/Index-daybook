@@ -1,6 +1,6 @@
 {
   "scan_date": "2026-12-20",
-  "updated_kst": "2026-12-20 13:47 KST",
+  "updated_kst": "2026-12-20 13:55 KST",
   "market_regime": {
     "benchmark": "KODEX 200 (069500)",
     "price": 80075,
@@ -457,7 +457,7 @@
       "sector": "기타",
       "price": 462000,
       "pct": 0.0,
-      "tr_eok": 218,
+      "tr_eok": 220,
       "score": 67,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -2219,7 +2219,7 @@
       "sector": "기타",
       "price": 462000,
       "pct": 0.0,
-      "tr_eok": 218,
+      "tr_eok": 220,
       "score": 67,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -3583,7 +3583,7 @@
       "sector": "기타",
       "price": 54900,
       "pct": -2.14,
-      "tr_eok": 192,
+      "tr_eok": 193,
       "score": 50,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -3627,7 +3627,7 @@
       "sector": "기타",
       "price": 77700,
       "pct": -2.02,
-      "tr_eok": 365,
+      "tr_eok": 369,
       "score": 50,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -4243,7 +4243,7 @@
       "sector": "기타",
       "price": 43150,
       "pct": -2.6,
-      "tr_eok": 466,
+      "tr_eok": 471,
       "score": 46,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -4767,7 +4767,7 @@
     },
     "036570": {
       "code": "036570",
-      "name": "엔씨소프트",
+      "name": "NC",
       "sector": "기타",
       "price": 178300,
       "pct": 0.34,
@@ -4859,7 +4859,7 @@
       "sector": "기타",
       "price": 68200,
       "pct": 1.79,
-      "tr_eok": 352,
+      "tr_eok": 356,
       "score": 40,
       "score_delta": 0,
       "profile": "v1_price_flow",
@@ -4991,7 +4991,7 @@
       "sector": "기타",
       "price": 75100,
       "pct": 0.0,
-      "tr_eok": 155,
+      "tr_eok": 154,
       "score": 37,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -5739,7 +5739,7 @@
       "sector": "기타",
       "price": 30600,
       "pct": -0.16,
-      "tr_eok": 46,
+      "tr_eok": 45,
       "score": 28,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -5959,7 +5959,7 @@
       "sector": "기타",
       "price": 68000,
       "pct": -1.31,
-      "tr_eok": 380,
+      "tr_eok": 378,
       "score": 23,
       "score_delta": 0,
       "profile": "v2_consensus",
@@ -6412,6 +6412,80 @@
       "window": "2026-03-18~04-14",
       "prev_event_date": "2026-04-17",
       "prev_date_exact": true
+    }
+  },
+  "past_reviews": {
+    "gstar_busan_2026": {
+      "pre_ret_pct": -10.22,
+      "post_ret_pct": -4.65,
+      "win_cnt": 1,
+      "total_cnt": 4,
+      "stock_rets": {
+        "259960": {
+          "pre": 1.68,
+          "post": -2.51
+        },
+        "251270": {
+          "pre": -7.22,
+          "post": -6.22
+        },
+        "036570": {
+          "pre": -16.98,
+          "post": -6.62
+        },
+        "263750": {
+          "pre": -18.38,
+          "post": -3.24
+        }
+      }
+    },
+    "esmo_oncology_2026": {
+      "pre_ret_pct": -9.34,
+      "post_ret_pct": -3.44,
+      "win_cnt": 1,
+      "total_cnt": 4,
+      "stock_rets": {
+        "000100": {
+          "pre": 15.14,
+          "post": -8.69
+        },
+        "196170": {
+          "pre": -9.34,
+          "post": -1.97
+        },
+        "141080": {
+          "pre": -14.75,
+          "post": -3.63
+        },
+        "128940": {
+          "pre": -28.42,
+          "post": 0.54
+        }
+      }
+    },
+    "kr_defense_autumn_2026": {
+      "pre_ret_pct": -11.86,
+      "post_ret_pct": -6.29,
+      "win_cnt": 0,
+      "total_cnt": 4,
+      "stock_rets": {
+        "012450": {
+          "pre": -16.37,
+          "post": -0.44
+        },
+        "064350": {
+          "pre": -15.55,
+          "post": -6.97
+        },
+        "079550": {
+          "pre": -8.7,
+          "post": -6.3
+        },
+        "047810": {
+          "pre": -6.82,
+          "post": -11.43
+        }
+      }
     }
   }
 }
