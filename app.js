@@ -2098,7 +2098,7 @@ function renderScalpCard() {
   renderFuturesBandCard();
   const box = document.getElementById('scalp-card');
   if (!box) return;
-  if (state.tab === 'PICKS' || state.tab === 'HOLDINGS') {
+  if (state.tab === 'PICKS' || state.tab === 'SWING' || state.tab === 'HOLDINGS') {
     box.style.display = 'none';
     return;
   }
@@ -2653,6 +2653,8 @@ function renderAll() {
       if (id === 'scalp-card') el.style.display = isSpecialTab ? 'none' : '';
     }
   });
+  const fBand = document.getElementById('futures-band-card');
+  if (fBand && !isStock) fBand.classList.add('hidden');
   renderPicksView();
   renderSwingView();
   renderHoldingsView();
