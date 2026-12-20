@@ -1,12 +1,13 @@
 {
-  "updated_kst": "2026-12-20 01:47 KST",
+  "updated_kst": "2026-12-20 12:41 KST",
   "mode": "fact_4source",
   "counts": {
     "official": 10,
     "us_ipo": 0,
     "kr_ipo": 0,
     "dart": 0,
-    "manual": 0
+    "manual": 0,
+    "recent_past": 3
   },
   "events": [
     {
@@ -14,6 +15,12 @@
       "title": "연말 결산 배당 기준일 · 주주환원 시즌 2026",
       "category": "주주환원",
       "event_date": "2026-12-28",
+      "prev_event_date": "2025-12-26",
+      "prev_event_dates": [
+        "2025-12-26",
+        "2024-12-26",
+        "2023-12-26"
+      ],
       "date_note": "매년 12월 마지막 영업일 기준 자동 계산",
       "summary": "금융·보험·고배당 대형주의 결산 배당 및 주주환원 기대감 유입 구간",
       "source_type": "official",
@@ -47,6 +54,12 @@
       "title": "CES (글로벌 AI·로봇·전장·가전 전시) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-01-06",
+      "prev_event_date": "2026-01-06",
+      "prev_event_dates": [
+        "2026-01-06",
+        "2025-01-07",
+        "2024-01-09"
+      ],
       "date_note": "공식 확인 · 라스베이거스 개최",
       "summary": "세계 최대 IT·가전·로봇·전장 전시회로 신제품·AI 로드맵 공개 기대감",
       "source_type": "official",
@@ -91,6 +104,12 @@
       "title": "JP모건 헬스케어 컨퍼런스 2027",
       "category": "바이오·학회",
       "event_date": "2027-01-11",
+      "prev_event_date": "2026-01-12",
+      "prev_event_dates": [
+        "2026-01-12",
+        "2025-01-13",
+        "2024-01-08"
+      ],
       "date_note": "공식 확인 · 샌프란시스코 개최",
       "summary": "글로벌 최대 제약·바이오 투자 행사로 기술수출·CDMO 파트너십 모멘텀",
       "source_type": "official",
@@ -135,6 +154,12 @@
       "title": "4분기 확정실적 · 연간 주주환원책 발표 시즌 2027",
       "category": "주주환원",
       "event_date": "2027-01-29",
+      "prev_event_date": "2026-01-29",
+      "prev_event_dates": [
+        "2026-01-29",
+        "2025-01-31",
+        "2024-01-29"
+      ],
       "date_note": "매년 1월 하순 대형주 실적·배당 확정",
       "summary": "연간 배당 확대·자사주 소각 등 대형주 주주환원 정책 발표 시즌",
       "source_type": "official",
@@ -164,6 +189,12 @@
       "title": "세미콘 코리아 (국내 최대 반도체 장비·소재 전시) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-02-17",
+      "prev_event_date": "2026-02-11",
+      "prev_event_dates": [
+        "2026-02-11",
+        "2025-02-19",
+        "2024-01-31"
+      ],
       "date_note": "공식 확인 · 서울 코엑스 개최",
       "summary": "HBM·선단공정 반도체 소부장 기업의 차세대 장비·공정 기술 공개",
       "source_type": "official",
@@ -193,6 +224,12 @@
       "title": "MWC 바르셀로나 (통신·온디바이스 AI·6G) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-01",
+      "prev_event_date": "2026-03-02",
+      "prev_event_dates": [
+        "2026-03-02",
+        "2025-03-03",
+        "2024-02-26"
+      ],
       "date_note": "공식 확인 · 바르셀로나 개최",
       "summary": "글로벌 이동통신·AI 네트워크·온디바이스 AI 신기술 공개",
       "source_type": "official",
@@ -232,6 +269,12 @@
       "title": "인터배터리 코엑스 (국내 최대 2차전지 전시) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-10",
+      "prev_event_date": "2026-03-11",
+      "prev_event_dates": [
+        "2026-03-11",
+        "2025-03-05",
+        "2024-03-06"
+      ],
       "date_note": "공식 확인 · 서울 코엑스 개최",
       "summary": "전고체·46파이·LFP 등 국내 배터리 셀·소재 기업 신제품 공개",
       "source_type": "official",
@@ -261,6 +304,12 @@
       "title": "NVIDIA GTC (글로벌 AI·HBM·전력 인프라) 2027",
       "category": "전시·컨퍼런스",
       "event_date": "2027-03-15",
+      "prev_event_date": "2026-03-16",
+      "prev_event_dates": [
+        "2026-03-16",
+        "2025-03-17",
+        "2024-03-18"
+      ],
       "date_note": "공식 확인 · 미국 산호세 개최",
       "summary": "엔비디아 차세대 AI 가속기·HBM·데이터센터 전력망 로드맵 발표",
       "source_type": "official",
@@ -305,6 +354,12 @@
       "title": "정기 주주총회 · 배당·자사주 소각 의결 시즌 2027",
       "category": "주주환원",
       "event_date": "2027-03-25",
+      "prev_event_date": "2026-03-25",
+      "prev_event_dates": [
+        "2026-03-25",
+        "2025-03-25",
+        "2024-03-25"
+      ],
       "date_note": "매년 3월 하순 정기주총 집중 기간",
       "summary": "주주환원·지배구조 개선·배당 기준일 확정 안건 의결 시즌",
       "source_type": "official",
@@ -334,6 +389,12 @@
       "title": "AACR (미국암연구학회 · 항암 신약 파이프라인) 2027",
       "category": "바이오·학회",
       "event_date": "2027-04-02",
+      "prev_event_date": "2026-04-17",
+      "prev_event_dates": [
+        "2026-04-17",
+        "2025-04-25",
+        "2024-04-05"
+      ],
       "date_note": "공식 확인 · 미국 올랜도 개최",
       "summary": "세계 3대 암학회 중 하나로 국내 바이오의 전임상·초기 임상 데이터 발표",
       "source_type": "official",
@@ -369,6 +430,125 @@
         {
           "code": "REGN",
           "name": "리제네론",
+          "market": "US"
+        }
+      ]
+    }
+  ],
+  "recent_past_events": [
+    {
+      "id": "gstar_busan_2026",
+      "title": "지스타 (G-STAR · 국내 최대 게임 신작 전시) 2026",
+      "category": "신작·컴백",
+      "event_date": "2026-11-19",
+      "date_note": "매년 11월 셋째 주 부산 벡스코 개최",
+      "summary": "국내 대형 게임사의 차기년 핵심 신작 라인업 공개 시즌",
+      "source_type": "official",
+      "source_url": "https://www.gstar.or.kr/",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "259960",
+          "name": "크래프톤"
+        },
+        {
+          "code": "251270",
+          "name": "넷마블"
+        },
+        {
+          "code": "036570",
+          "name": "엔씨소프트"
+        },
+        {
+          "code": "263750",
+          "name": "펄어비스"
+        }
+      ]
+    },
+    {
+      "id": "esmo_oncology_2026",
+      "title": "ESMO (유럽종양학회 · 하반기 항암 임상 발표) 2026",
+      "category": "바이오·학회",
+      "event_date": "2026-10-23",
+      "date_note": "공식 확인 · 2027 바르셀로나 (2026 마드리드 10/23)",
+      "summary": "하반기 최대 항암 학회로 국내 바이오 기업의 추가 임상 데이터 공개",
+      "source_type": "official",
+      "source_url": "https://www.esmo.org/meeting-calendar",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "000100",
+          "name": "유한양행"
+        },
+        {
+          "code": "196170",
+          "name": "알테오젠"
+        },
+        {
+          "code": "141080",
+          "name": "리가켐바이오"
+        },
+        {
+          "code": "128940",
+          "name": "한미약품"
+        },
+        {
+          "code": "AZN",
+          "name": "아스트라제네카",
+          "market": "US"
+        },
+        {
+          "code": "MRK",
+          "name": "머크",
+          "market": "US"
+        },
+        {
+          "code": "LLY",
+          "name": "일라이릴리",
+          "market": "US"
+        }
+      ]
+    },
+    {
+      "id": "kr_defense_autumn_2026",
+      "title": "가을 글로벌 방산·항공우주 전시 (ADEX·AUSA 시즌) 2026",
+      "category": "전시·컨퍼런스",
+      "event_date": "2026-10-12",
+      "date_note": "매년 10월 중순 대형 방산 전시 시즌",
+      "summary": "K-방산 수출 계약·신무기 체계 공개가 집중되는 하반기 방산 모멘텀",
+      "source_type": "official",
+      "source_url": "https://www.seouladex.com/",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "012450",
+          "name": "한화에어로스페이스"
+        },
+        {
+          "code": "064350",
+          "name": "현대로템"
+        },
+        {
+          "code": "079550",
+          "name": "LIG넥스원"
+        },
+        {
+          "code": "047810",
+          "name": "한국항공우주"
+        },
+        {
+          "code": "LMT",
+          "name": "록히드마틴",
+          "market": "US"
+        },
+        {
+          "code": "RTX",
+          "name": "RTX",
+          "market": "US"
+        },
+        {
+          "code": "RKLB",
+          "name": "로켓랩",
           "market": "US"
         }
       ]
