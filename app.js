@@ -194,7 +194,11 @@ const state = {
   alertsUpdatedKst: '',
   alertsError: '',
   alertsLastSeenTs: Number(safeRead('daybook_v1122_alerts_seen', '0')) || 0,
-  alertsLatestKnownId: ''
+  alertsLatestKnownId: '',
+  pushSupported: false,
+  pushSubscribed: false,
+  pushBusy: false,
+  pushNote: ''
 };
 
 function getScoreHistory(scoreKey) {
@@ -4319,7 +4323,15 @@ function initV8() {
   renderAll();
   fetchLiveMarketData(true);
   fetchAlertsFeed(false, true);
+  refreshPushStatus();
   scheduleLiveLoops();
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    const openStock = (sp.get('stock') || '').trim();
+    if (openStock) {
+      jumpToStockAnalysis(openStock);
+    }
+  } catch (_) {}
 }
 
 if (document.readyState === 'loading') {
@@ -5651,6 +5663,7 @@ function renderAlertsModal() {
       ? `갱신 ${state.alertsUpdatedKst.slice(5, 19)} · 공용 시장·종목 알림 (개인 보유 제외)`
       : '공용 시장·종목 알림 실시간 연동 (개인 보유 제외)';
   }
+  renderPushBar(c, d);
 
   if (state.alertsError && !all.length) {
     bodyEl.innerHTML = `<div class="rounded-2xl p-5 text-center text-xs font-bold opacity-75" style="background:${c.tile};">${escAlertHtml(state.alertsError)}</div>`;
@@ -5720,4 +5733,205 @@ function bindAlertsEvents() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && state.alertsOpen) closeAlertsModal();
   });
+  const pushTog = document.getElementById('btn-push-toggle');
+  const pushTst = document.getElementById('btn-push-test');
+  if (pushTog) pushTog.addEventListener('click', toggleWebPush);
+  if (pushTst) pushTst.addEventListener('click', sendTestWebPush);
+}
+
+
+// ============================================================
+// PWA Web Push Subscription Controls (v11.23.0)
+// ============================================================
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function isIosSafariNotStandalone() {
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || Boolean(window.navigator.standalone);
+  return isIos && !standalone;
+}
+
+async function getActiveSwReg() {
+  if (!('serviceWorker' in navigator)) return null;
+  let reg = await navigator.serviceWorker.getRegistration('./sw.js');
+  if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+  await navigator.serviceWorker.ready;
+  return reg;
+}
+
+async function refreshPushStatus() {
+  if (isIosSafariNotStandalone()) {
+    state.pushSupported = false;
+    state.pushSubscribed = false;
+    state.pushNote = '아이폰은 Safari 공유 → 홈 화면에 추가 후 열어주세요';
+    if (state.alertsOpen) renderAlertsModal();
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    state.pushSupported = false;
+    state.pushSubscribed = false;
+    state.pushNote = '이 브라우저는 웹 푸시를 지원하지 않습니다';
+    if (state.alertsOpen) renderAlertsModal();
+    return;
+  }
+  state.pushSupported = true;
+  try {
+    const reg = await getActiveSwReg();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    state.pushSubscribed = Boolean(sub);
+    if (Notification.permission === 'denied') {
+      state.pushNote = '브라우저 알림이 차단됨 (사이트 설정에서 허용 필요)';
+    } else {
+      state.pushNote = sub ? '이 기기에서 상단 푸시 알림 수신 중' : '앱을 꺼놔도 상단 푸시로 신호 수신';
+    }
+  } catch (_) {
+    state.pushSubscribed = false;
+    state.pushNote = '푸시 상태 확인 지연';
+  }
+  if (state.alertsOpen) renderAlertsModal();
+}
+
+function renderPushBar(c, d) {
+  const bar = document.getElementById('push-control-bar');
+  const subEl = document.getElementById('push-status-sub');
+  const togBtn = document.getElementById('btn-push-toggle');
+  const testBtn = document.getElementById('btn-push-test');
+  if (!bar || !subEl || !togBtn || !testBtn) return;
+
+  bar.style.backgroundColor = c.tile;
+  bar.style.border = `1px solid ${c.border}`;
+  subEl.textContent = state.pushNote || (state.pushSubscribed ? '이 기기에서 상단 푸시 알림 수신 중' : '앱을 꺼놔도 상단 푸시로 신호 수신');
+
+  togBtn.disabled = state.pushBusy || !state.pushSupported;
+  if (!state.pushSupported) {
+    togBtn.textContent = '안내 확인';
+    togBtn.style.backgroundColor = c.card;
+    togBtn.style.color = c.muted;
+    togBtn.style.border = `1px solid ${c.border}`;
+    testBtn.classList.add('hidden');
+  } else if (state.pushSubscribed) {
+    togBtn.textContent = state.pushBusy ? '처리 중' : '끄기';
+    togBtn.style.backgroundColor = d ? '#311923' : '#FFF1F2';
+    togBtn.style.color = c.up;
+    togBtn.style.border = `1px solid ${c.up}55`;
+    testBtn.classList.remove('hidden');
+    testBtn.disabled = state.pushBusy;
+    testBtn.style.backgroundColor = c.card;
+    testBtn.style.color = c.text;
+    testBtn.style.border = `1px solid ${c.border}`;
+  } else {
+    togBtn.textContent = state.pushBusy ? '처리 중' : '켜기';
+    togBtn.style.backgroundColor = d ? '#F8FAFC' : '#111827';
+    togBtn.style.color = d ? '#111827' : '#FFFFFF';
+    togBtn.style.border = 'none';
+    testBtn.classList.add('hidden');
+  }
+}
+
+async function toggleWebPush() {
+  if (!state.workerUrl) {
+    showToast('Worker 주소가 설정되어 있지 않습니다.', true);
+    return;
+  }
+  if (isIosSafariNotStandalone()) {
+    showToast('아이폰은 Safari 공유 → 홈 화면에 추가 후 아이콘으로 열어 켜주세요.', true);
+    return;
+  }
+  if (!state.pushSupported || state.pushBusy) return;
+  state.pushBusy = true;
+  if (state.alertsOpen) renderAlertsModal();
+  const base = state.workerUrl.replace(/\/+$/, '');
+  try {
+    const reg = await getActiveSwReg();
+    if (!reg) throw new Error('서비스워커 등록 실패');
+
+    if (state.pushSubscribed) {
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const ep = sub.endpoint;
+        await sub.unsubscribe().catch(() => {});
+        await fetch(`${base}/push/unsubscribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: ep })
+        }).catch(() => {});
+      }
+      state.pushSubscribed = false;
+      state.pushNote = '이 기기의 푸시 알림을 껐습니다';
+      showToast('기기 푸시 알림을 해제했습니다.');
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        state.pushNote = '알림 권한이 허용되지 않았습니다';
+        showToast('브라우저 알림 권한을 허용해 주세요.', true);
+        return;
+      }
+      const keyRes = await fetch(`${base}/push/vapid-key`, { cache: 'no-store' });
+      const keyJson = await keyRes.json();
+      if (!keyJson || !keyJson.ok || !keyJson.publicKey) {
+        throw new Error('서버 VAPID 키 조회 실패');
+      }
+      const existing = await reg.pushManager.getSubscription();
+      const sub = existing || await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey)
+      });
+      const saveRes = await fetch(`${base}/push/subscribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscription: sub.toJSON() })
+      });
+      const saveJson = await saveRes.json();
+      if (!saveJson || !saveJson.ok) {
+        throw new Error(saveJson && saveJson.error ? saveJson.error : '구독 저장 실패');
+      }
+      state.pushSubscribed = true;
+      state.pushNote = '이 기기에서 상단 푸시 알림 수신 중';
+      showToast('🔔 이 기기의 푸시 알림을 켰습니다! 테스트 버튼으로 확인해 보세요.');
+    }
+  } catch (err) {
+    showToast('푸시 설정 실패: ' + (err && err.message ? err.message : '오류'), true);
+  } finally {
+    state.pushBusy = false;
+    await refreshPushStatus();
+  }
+}
+
+async function sendTestWebPush() {
+  if (!state.workerUrl || state.pushBusy) return;
+  state.pushBusy = true;
+  if (state.alertsOpen) renderAlertsModal();
+  const base = state.workerUrl.replace(/\/+$/, '');
+  try {
+    const reg = await getActiveSwReg();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub) {
+      showToast('먼저 푸시 알림을 켜주세요.', true);
+      return;
+    }
+    const res = await fetch(`${base}/push/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: sub.toJSON() })
+    });
+    const j = await res.json();
+    if (j && j.ok) {
+      showToast('✅ 테스트 푸시를 보냈습니다! 상단 알림을 확인해 주세요.');
+    } else {
+      showToast('테스트 발송 실패 (' + (j && (j.status || j.error) ? (j.status || j.error) : '오류') + ')', true);
+    }
+  } catch (err) {
+    showToast('테스트 발송 오류: ' + (err && err.message ? err.message : '오류'), true);
+  } finally {
+    state.pushBusy = false;
+    if (state.alertsOpen) renderAlertsModal();
+  }
 }

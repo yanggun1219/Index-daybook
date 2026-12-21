@@ -2576,6 +2576,35 @@ async function handleAlertsRequest(url, env, headers) {
   }
 }
 
+async function handlePushRequest(request, url, env, headers) {
+  if (!env.ORACLE_RELAY_URL) {
+    return new Response(JSON.stringify({ ok: false, error: 'ORACLE_RELAY_URL 미설정' }), { status: 503, headers });
+  }
+  const base = String(env.ORACLE_RELAY_URL).replace(/\/+$/, '');
+  const path = url.pathname;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const fwdHeaders = { 'Content-Type': 'application/json' };
+    if (env.ORACLE_RELAY_SECRET) fwdHeaders['X-Relay-Secret'] = env.ORACLE_RELAY_SECRET;
+    const init = {
+      method: path === '/push/vapid-key' ? 'GET' : 'POST',
+      headers: fwdHeaders,
+      signal: ctrl.signal
+    };
+    if (init.method === 'POST') {
+      init.body = await request.text();
+    }
+    const resp = await fetch(`${base}${path}`, init);
+    const text = await resp.text();
+    return new Response(text, { status: resp.status, headers });
+  } catch (e) {
+    return new Response(JSON.stringify({ ok: false, error: e && e.message ? e.message : 'push relay error' }), { status: 502, headers });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handleNightTestRequest(env, headers) {
   const nf = await fetchOracleNightFutures(env);
   return new Response(JSON.stringify({
@@ -2855,6 +2884,9 @@ export default {
     }
     if (url.pathname === '/alerts') {
       return handleAlertsRequest(url, env, headers);
+    }
+    if (url.pathname === '/push/vapid-key' || url.pathname === '/push/subscribe' || url.pathname === '/push/unsubscribe' || url.pathname === '/push/test') {
+      return handlePushRequest(request, url, env, headers);
     }
     if (url.pathname === '/night-test') {
       return handleNightTestRequest(env, headers);

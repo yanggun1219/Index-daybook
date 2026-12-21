@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FFFFFF" id="meta-theme-color" />
-  <title>지수 관측소 v11.22.0</title>
+  <title>지수 관측소 v11.23.0</title>
   <link rel="icon" type="image/png" href="icon-512.png" />
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="manifest" href="manifest.json" />
@@ -59,7 +59,7 @@
         <div class="flex items-center gap-2.5">
           <div id="brand-icon" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"></div>
           <div>
-            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.22.0</span></div>
+            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.23.0</span></div>
             <div id="header-stamp" class="text-[11px] font-semibold opacity-60 tabular leading-tight">종가 기준</div>
           </div>
         </div>
@@ -234,6 +234,16 @@
             <button id="btn-alerts-close" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors" aria-label="닫기">✕</button>
           </div>
         </div>
+        <div id="push-control-bar" class="rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div id="push-status-title" class="text-[11px] font-black leading-tight">기기 상단 푸시 알림</div>
+            <div id="push-status-sub" class="text-[10px] font-semibold opacity-65 leading-tight mt-0.5 truncate">확인 중...</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-push-test" type="button" class="hidden px-2.5 py-1.5 rounded-xl text-[10.5px] font-extrabold transition-colors">테스트</button>
+            <button id="btn-push-toggle" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-black transition-colors">켜기</button>
+          </div>
+        </div>
         <div id="alerts-filter-bar" class="grid grid-cols-4 gap-1">
           <button data-af="ALL" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">전체</button>
           <button data-af="signal" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">⚡ 매수·돌파</button>
@@ -247,9 +257,9 @@
 
   <div id="toast-box" class="px-4 py-2.5 rounded-full text-xs font-extrabold shadow-lg"></div>
 
-  <script>if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}</script>
+  <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}</script>
   <script src="data.js"></script>
-  <script src="model.js?v=11220"></script>
-  <script src="app.js?v=11220"></script>
+  <script src="model.js?v=11230"></script>
+  <script src="app.js?v=11230"></script>
 </body>
 </html>
