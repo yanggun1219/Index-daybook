@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FFFFFF" id="meta-theme-color" />
-  <title>지수 관측소 v11.21.1</title>
+  <title>지수 관측소 v11.22.0</title>
   <link rel="icon" type="image/png" href="icon-512.png" />
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="manifest" href="manifest.json" />
@@ -59,11 +59,12 @@
         <div class="flex items-center gap-2.5">
           <div id="brand-icon" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"></div>
           <div>
-            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.21.1</span></div>
+            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.22.0</span></div>
             <div id="header-stamp" class="text-[11px] font-semibold opacity-60 tabular leading-tight">종가 기준</div>
           </div>
         </div>
         <div class="flex items-center gap-1.5">
+          <button id="btn-alerts-open" type="button" class="relative px-2.5 py-1.5 rounded-full text-xs font-extrabold transition-colors" aria-label="실시간 알림함" title="실시간 알림함">🔔<span id="alerts-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black leading-4 text-center tabular"></span></button>
           <button id="btn-auto-live" class="px-2.5 py-1.5 rounded-full text-xs font-extrabold transition-colors">● LIVE</button>
           <button id="btn-live-refresh" class="px-2.5 py-1.5 rounded-full text-xs font-extrabold transition-colors">↻</button>
           <button id="btn-theme-toggle" class="px-2.5 py-1.5 rounded-full text-xs font-extrabold transition-colors" aria-label="테마 전환">다크</button>
@@ -219,11 +220,36 @@
     </main>
   </div>
 
+  <!-- Real-Time Alerts Modal (Synced with Public Telegram Alerts) -->
+  <div id="alerts-modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" style="background:rgba(0,0,0,0.52); backdrop-filter:blur(4px);">
+    <div id="alerts-sheet" class="w-full max-w-lg max-h-[86vh] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden shadow-2xl">
+      <div id="alerts-sheet-head" class="px-4 pt-4 pb-3 border-b shrink-0 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[15px] font-black tracking-tight flex items-center gap-1.5">🔔 실시간 알림함 <span id="alerts-count-pill" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full opacity-75">0</span></div>
+            <div id="alerts-updated-line" class="text-[10.5px] font-semibold opacity-60 mt-0.5">공용 시장·종목 포착 실시간 연동 (개인 보유 제외)</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-alerts-refresh" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors" title="알림 새로고침">↻</button>
+            <button id="btn-alerts-close" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors" aria-label="닫기">✕</button>
+          </div>
+        </div>
+        <div id="alerts-filter-bar" class="grid grid-cols-4 gap-1">
+          <button data-af="ALL" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">전체</button>
+          <button data-af="signal" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">⚡ 매수·돌파</button>
+          <button data-af="brief" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">📰 브리핑</button>
+          <button data-af="pullback" type="button" class="alert-filter-btn py-1.5 rounded-xl text-[11px] font-extrabold transition-colors">🎯 눌림·밴드</button>
+        </div>
+      </div>
+      <div id="alerts-list-body" class="flex-1 overflow-y-auto px-4 py-3 space-y-2.5"></div>
+    </div>
+  </div>
+
   <div id="toast-box" class="px-4 py-2.5 rounded-full text-xs font-extrabold shadow-lg"></div>
 
   <script>if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}</script>
   <script src="data.js"></script>
-  <script src="model.js?v=11211"></script>
-  <script src="app.js?v=11211"></script>
+  <script src="model.js?v=11220"></script>
+  <script src="app.js?v=11220"></script>
 </body>
 </html>

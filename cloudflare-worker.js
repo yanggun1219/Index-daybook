@@ -2545,6 +2545,37 @@ async function handleStatsRequest(env, headers) {
   }
 }
 
+async function handleAlertsRequest(url, env, headers) {
+  const force = url.searchParams.get('refresh') === '1';
+  const cache = caches.default;
+  const cKey = new Request('https://kis-oracle-alerts-cache.internal/v1123/alerts');
+  if (!force) {
+    const hit = await cache.match(cKey);
+    if (hit) return new Response(await hit.text(), { status: 200, headers });
+  }
+  if (!env.ORACLE_RELAY_URL) {
+    return new Response(JSON.stringify({ ok: false, alerts: [] }), { status: 200, headers });
+  }
+  const base = String(env.ORACLE_RELAY_URL).replace(/\/+$/, '');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const hdrs = {};
+    if (env.ORACLE_RELAY_SECRET) hdrs['X-Relay-Secret'] = env.ORACLE_RELAY_SECRET;
+    const resp = await fetch(`${base}/alerts?limit=50`, { headers: hdrs, signal: ctrl.signal });
+    if (!resp.ok) {
+      return new Response(JSON.stringify({ ok: false, status: resp.status, alerts: [] }), { status: 200, headers });
+    }
+    const text = await resp.text();
+    await cache.put(cKey, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=15' } }));
+    return new Response(text, { status: 200, headers });
+  } catch (_) {
+    return new Response(JSON.stringify({ ok: false, alerts: [] }), { status: 200, headers });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handleNightTestRequest(env, headers) {
   const nf = await fetchOracleNightFutures(env);
   return new Response(JSON.stringify({
@@ -2821,6 +2852,9 @@ export default {
     }
     if (url.pathname === '/stats') {
       return handleStatsRequest(env, headers);
+    }
+    if (url.pathname === '/alerts') {
+      return handleAlertsRequest(url, env, headers);
     }
     if (url.pathname === '/night-test') {
       return handleNightTestRequest(env, headers);

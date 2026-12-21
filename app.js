@@ -186,7 +186,15 @@ const state = {
   holdingsSimAmt: {},
   holdingsLiveProfiles: {},
   holdingsLiveBusy: false,
-  holdingsLiveTs: 0
+  holdingsLiveTs: 0,
+  alertsOpen: false,
+  alertsFilter: 'ALL',
+  alertsList: [],
+  alertsLoading: false,
+  alertsUpdatedKst: '',
+  alertsError: '',
+  alertsLastSeenTs: Number(safeRead('daybook_v1122_alerts_seen', '0')) || 0,
+  alertsLatestKnownId: ''
 };
 
 function getScoreHistory(scoreKey) {
@@ -2620,6 +2628,15 @@ function renderAll() {
   refBtn.style.color = c.text;
   refBtn.style.border = `1px solid ${c.border}`;
 
+  const alertBtn = document.getElementById('btn-alerts-open');
+  if (alertBtn) {
+    alertBtn.style.backgroundColor = c.tile;
+    alertBtn.style.color = c.text;
+    alertBtn.style.border = `1px solid ${c.border}`;
+  }
+  renderAlertsBadge();
+  if (state.alertsOpen) renderAlertsModal();
+
   // Top 3 Modes (DAY | SWING | HOLDINGS)
   const activeMode = state.tab === 'SWING' ? 'SWING' : (state.tab === 'HOLDINGS' ? 'HOLDINGS' : 'DAY');
   if (activeMode === 'DAY') state.lastDayTab = state.tab;
@@ -3445,6 +3462,7 @@ function bindEvents() {
 
 let tickTimer = null;
 let fullRefreshTimer = null;
+let alertsTimer = null;
 let tickInFlight = false;
 
 function getTickTarget() {
@@ -3548,6 +3566,7 @@ async function runSingleTick() {
 function scheduleLiveLoops() {
   if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
   if (fullRefreshTimer) { clearInterval(fullRefreshTimer); fullRefreshTimer = null; }
+  if (alertsTimer) { clearInterval(alertsTimer); alertsTimer = null; }
   if (!state.autoLive || document.hidden) return;
   const info = getTickTarget();
   const tickMs = info ? info.intervalMs : 2000;
@@ -3562,6 +3581,10 @@ function scheduleLiveLoops() {
       fetchLiveMarketData(true);
     }
   }, 15000);
+  alertsTimer = setInterval(() => {
+    if (!state.autoLive || document.hidden) return;
+    fetchAlertsFeed(false, true);
+  }, 60000);
 }
 
 
@@ -4291,9 +4314,11 @@ function renderHoldingsView() {
 
 function initV8() {
   bindEvents();
+  bindAlertsEvents();
   computeActiveIndex();
   renderAll();
   fetchLiveMarketData(true);
+  fetchAlertsFeed(false, true);
   scheduleLiveLoops();
 }
 
@@ -5467,4 +5492,232 @@ function renderSwingView() {
     });
   });
   bindSwingOpenBtns(box);
+}
+
+
+// ============================================================
+// Real-Time Public Alerts Feed Modal (v11.22.0)
+// ============================================================
+function escAlertHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getAlertCatMeta(cat) {
+  if (cat === 'signal') return { label: '⚡ 매수·돌파', bgLight: '#FFF1F2', bgDark: '#311923', fgLight: '#E11D48', fgDark: '#FB7185' };
+  if (cat === 'pullback') return { label: '🎯 눌림·종가', bgLight: '#EEF2FF', bgDark: '#1E243B', fgLight: '#4F46E5', fgDark: '#818CF8' };
+  if (cat === 'band') return { label: '📊 선물밴드', bgLight: '#ECFEFF', bgDark: '#162C33', fgLight: '#0891B2', fgDark: '#22D3EE' };
+  return { label: '📰 브리핑', bgLight: '#F3F4F6', bgDark: '#232936', fgLight: '#374151', fgDark: '#CBD5E1' };
+}
+
+function renderAlertsBadge() {
+  const badge = document.getElementById('alerts-badge');
+  if (!badge) return;
+  const unread = (state.alertsList || []).filter(it => Number(it.ts || 0) > state.alertsLastSeenTs).length;
+  if (unread > 0) {
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+function markAlertsSeen() {
+  const maxTs = (state.alertsList || []).reduce((mx, it) => Math.max(mx, Number(it.ts || 0)), 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const seen = Math.max(state.alertsLastSeenTs, maxTs, nowSec);
+  state.alertsLastSeenTs = seen;
+  safeWrite('daybook_v1122_alerts_seen', String(seen));
+  renderAlertsBadge();
+}
+
+async function fetchAlertsFeed(force = false, silent = true) {
+  if (!state.workerUrl || state.alertsLoading) return;
+  state.alertsLoading = true;
+  state.alertsError = '';
+  if (state.alertsOpen) renderAlertsModal();
+  try {
+    const base = state.workerUrl.replace(/\/+$/, '');
+    const res = await fetch(`${base}/alerts${force ? '?refresh=1' : ''}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const list = Array.isArray(data.alerts) ? data.alerts : [];
+    const prevTopId = state.alertsLatestKnownId;
+    const newTop = list[0];
+    state.alertsList = list;
+    state.alertsUpdatedKst = data.updatedKst || '';
+    if (newTop && newTop.id) {
+      if (prevTopId && prevTopId !== newTop.id && !state.alertsOpen) {
+        const shortTitle = String(newTop.title || '').slice(0, 36);
+        showToast(`🔔 새 알림: ${shortTitle}`);
+      }
+      state.alertsLatestKnownId = newTop.id;
+    }
+    if (state.alertsOpen) markAlertsSeen();
+  } catch (err) {
+    state.alertsError = '알림을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+    if (!silent) showToast(state.alertsError, true);
+  } finally {
+    state.alertsLoading = false;
+    renderAlertsBadge();
+    if (state.alertsOpen) renderAlertsModal();
+  }
+}
+
+function openAlertsModal() {
+  state.alertsOpen = true;
+  const modal = document.getElementById('alerts-modal');
+  if (modal) modal.classList.remove('hidden');
+  markAlertsSeen();
+  renderAlertsModal();
+  fetchAlertsFeed(true, true);
+}
+
+function closeAlertsModal() {
+  state.alertsOpen = false;
+  const modal = document.getElementById('alerts-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function formatAlertBodyHtml(body, c, d) {
+  const safe = escAlertHtml(body || '');
+  return safe
+    .split('\n')
+    .map(ln => {
+      const t = ln.trim();
+      if (!t) return '<div class="h-1.5"></div>';
+      if (t.startsWith('[') && t.endsWith(']')) {
+        return `<div class="mt-2 mb-0.5 text-[11px] font-black" style="color:${d ? '#93C5FD' : '#2563EB'};">${t}</div>`;
+      }
+      if (t.includes('Gemini AI 분석 생성 중')) {
+        return `<div class="mt-1.5 text-[11px] font-bold italic opacity-65">${t}</div>`;
+      }
+      return `<div class="text-[11.5px] leading-relaxed break-words">${t}</div>`;
+    })
+    .join('');
+}
+
+function renderAlertsModal() {
+  const modal = document.getElementById('alerts-modal');
+  const sheet = document.getElementById('alerts-sheet');
+  const head = document.getElementById('alerts-sheet-head');
+  const bodyEl = document.getElementById('alerts-list-body');
+  const countPill = document.getElementById('alerts-count-pill');
+  const updEl = document.getElementById('alerts-updated-line');
+  if (!modal || !sheet || !head || !bodyEl) return;
+
+  const c = getColors();
+  const d = state.dark;
+  sheet.style.backgroundColor = c.card;
+  sheet.style.color = c.text;
+  sheet.style.border = `1px solid ${c.border}`;
+  head.style.borderColor = c.border;
+  head.style.backgroundColor = c.card;
+
+  ['btn-alerts-refresh', 'btn-alerts-close'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) {
+      b.style.backgroundColor = c.tile;
+      b.style.color = c.text;
+      b.style.border = `1px solid ${c.border}`;
+    }
+  });
+  const refB = document.getElementById('btn-alerts-refresh');
+  if (refB) refB.textContent = state.alertsLoading ? '…' : '↻';
+
+  document.querySelectorAll('.alert-filter-btn').forEach(btn => {
+    const on = btn.dataset.af === state.alertsFilter;
+    btn.style.backgroundColor = on ? (d ? '#F8FAFC' : '#111827') : c.tile;
+    btn.style.color = on ? (d ? '#111827' : '#FFFFFF') : c.muted;
+  });
+
+  const all = state.alertsList || [];
+  const filtered = all.filter(it => {
+    if (state.alertsFilter === 'ALL') return true;
+    if (state.alertsFilter === 'pullback') return it.category === 'pullback' || it.category === 'band';
+    return it.category === state.alertsFilter;
+  });
+
+  if (countPill) {
+    countPill.textContent = `${filtered.length}건`;
+    countPill.style.backgroundColor = c.tile;
+    countPill.style.color = c.text;
+  }
+  if (updEl) {
+    updEl.textContent = state.alertsUpdatedKst
+      ? `갱신 ${state.alertsUpdatedKst.slice(5, 19)} · 공용 시장·종목 알림 (개인 보유 제외)`
+      : '공용 시장·종목 알림 실시간 연동 (개인 보유 제외)';
+  }
+
+  if (state.alertsError && !all.length) {
+    bodyEl.innerHTML = `<div class="rounded-2xl p-5 text-center text-xs font-bold opacity-75" style="background:${c.tile};">${escAlertHtml(state.alertsError)}</div>`;
+    return;
+  }
+
+  if (!filtered.length) {
+    bodyEl.innerHTML = `
+      <div class="rounded-2xl p-6 text-center space-y-1.5" style="background:${c.tile}; border:1px solid ${c.border};">
+        <div class="text-2xl">🔔</div>
+        <div class="text-xs font-black">아직 수신된 공용 알림이 없습니다</div>
+        <div class="text-[11px] font-semibold opacity-65 leading-relaxed">
+          텔레그램으로 장초반 초입·강력 매수·프로그램 돌파·정규 브리핑이 발송되면<br/>이곳에 실시간으로 자동 쌓입니다.
+        </div>
+      </div>`;
+    return;
+  }
+
+  bodyEl.innerHTML = filtered.map(it => {
+    const meta = getAlertCatMeta(it.category);
+    const stocks = Array.isArray(it.stocks) ? it.stocks : [];
+    const stockChips = stocks.length
+      ? `<div class="mt-2.5 pt-2 border-t flex flex-wrap gap-1.5" style="border-color:${c.border};">
+          ${stocks.map(st => `<button type="button" data-alert-stock="${escAlertHtml(st.code)}" class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-colors" style="background:${d ? '#1E293B' : '#EFF6FF'}; color:${d ? '#93C5FD' : '#1D4ED8'}; border:1px solid ${d ? '#334155' : '#BFDBFE'};">🔎 ${escAlertHtml(st.name)} (${escAlertHtml(st.code)}) 분석 →</button>`).join('')}
+        </div>`
+      : '';
+    return `
+      <article class="rounded-2xl p-3.5 transition-colors" style="background:${c.tile}; border:1px solid ${c.border};">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? meta.bgDark : meta.bgLight}; color:${d ? meta.fgDark : meta.fgLight};">${meta.label}</span>
+          <span class="text-[10.5px] font-bold tabular opacity-60">${escAlertHtml(it.timeKst || '')}</span>
+        </div>
+        <div class="text-[13px] font-black leading-snug break-keep">${escAlertHtml(it.title || '')}</div>
+        ${it.body ? `<div class="mt-1.5 opacity-90">${formatAlertBodyHtml(it.body, c, d)}</div>` : ''}
+        ${stockChips}
+      </article>`;
+  }).join('');
+
+  bodyEl.querySelectorAll('[data-alert-stock]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.alertStock;
+      closeAlertsModal();
+      if (code) jumpToStockAnalysis(code);
+    });
+  });
+}
+
+function bindAlertsEvents() {
+  const openBtn = document.getElementById('btn-alerts-open');
+  const closeBtn = document.getElementById('btn-alerts-close');
+  const refBtn = document.getElementById('btn-alerts-refresh');
+  const modal = document.getElementById('alerts-modal');
+  if (openBtn) openBtn.addEventListener('click', openAlertsModal);
+  if (closeBtn) closeBtn.addEventListener('click', closeAlertsModal);
+  if (refBtn) refBtn.addEventListener('click', () => fetchAlertsFeed(true, false));
+  if (modal) {
+    modal.addEventListener('click', e => {
+      if (e.target === modal) closeAlertsModal();
+    });
+  }
+  document.querySelectorAll('.alert-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.alertsFilter = btn.dataset.af || 'ALL';
+      renderAlertsModal();
+    });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && state.alertsOpen) closeAlertsModal();
+  });
 }
