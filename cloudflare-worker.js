@@ -2157,7 +2157,7 @@ async function handleScanRequest(url, env, headers) {
   const favNames = favParam ? favParam.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8) : [];
 
   const cache = caches.default;
-  const cKey = new Request(`https://kis-scan-cache.internal/v1112/${encodeURIComponent(favNames.join('|'))}`);
+  const cKey = new Request(`https://kis-scan-cache.internal/v1122/${encodeURIComponent(favNames.join('|'))}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
@@ -2308,6 +2308,11 @@ async function handleScanRequest(url, env, headers) {
         name: item.name,
         price,
         pct: Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0,
+        open: Number.isFinite(open) ? open : null,
+        high: Number.isFinite(high) ? high : null,
+        low: Number.isFinite(low) ? low : null,
+        openDiff: Number.isFinite(openDiff) ? Number(openDiff.toFixed(2)) : null,
+        rangePos: Number.isFinite(rangePos) ? Number(rangePos.toFixed(3)) : null,
         score,
         isEtf: isEtfItem,
         isInverse: Boolean(itemFlags.isInverse),
@@ -2352,7 +2357,7 @@ async function handleScanRequest(url, env, headers) {
     topPicks: cleanedStocks,
     etfTopPicks: cleanedEtfs
   });
-  await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=30' } }));
+  await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=20' } }));
   return new Response(body, { status: 200, headers });
 }
 
