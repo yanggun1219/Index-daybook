@@ -430,9 +430,25 @@ def compute_us_swing_score(
     else:
         status, status_label = "HOLD", "● 추세 유지"
 
-    add_lo = round((ma20 or cur) * 0.985, 2)
-    add_hi = round((ma20 or cur) * 1.02, 2)
-    stop60 = round((ma60 or cur) * 0.99, 2)
+    # 종목별 14일 ATR% + 시장 장세(SPY 60일선) 맞춤 20일선 추가매수 구간 & 60일선 손절 기준가
+    tr_pcts = []
+    recent_r = rows[-15:]
+    for i in range(1, len(recent_r)):
+        prev_cl = float(recent_r[i - 1][4])
+        hi_v = float(recent_r[i][2])
+        lo_v = float(recent_r[i][3])
+        if prev_cl > 0 and hi_v > 0 and lo_v > 0:
+            tr = max(hi_v - lo_v, abs(hi_v - prev_cl), abs(lo_v - prev_cl))
+            tr_pcts.append((tr / prev_cl) * 100.0)
+    atr14_pct = (sum(tr_pcts) / len(tr_pcts)) if tr_pcts else 2.8
+    atr14_pct = max(1.2, min(7.0, atr14_pct))
+
+    lo_buf = min(5.0, max(1.0, atr14_pct * (0.80 if not bench_above_ma60 else 0.65)))
+    hi_buf = min(3.8, max(1.0, atr14_pct * (0.42 if not bench_above_ma60 else 0.55)))
+    stop_buf = min(4.2, max(0.8, atr14_pct * (0.45 if not bench_above_ma60 else 0.55)))
+    add_lo = round((ma20 or cur) * (1.0 - lo_buf / 100.0), 2)
+    add_hi = round((ma20 or cur) * (1.0 + hi_buf / 100.0), 2)
+    stop60 = round((ma60 or cur) * (1.0 - stop_buf / 100.0), 2)
 
     return {
         "code": ticker,
@@ -463,6 +479,7 @@ def compute_us_swing_score(
             "above_ma60": above_ma60,
             "dist_ma60_pct": dist_ma60,
             "disp20_pct": disp20,
+            "atr14_pct": round(atr14_pct, 2),
             "dd52_pct": dd52,
             "rs60_pct": rs60,
             "vol_ratio_20d": vol_ratio,

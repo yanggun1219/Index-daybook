@@ -401,12 +401,29 @@ def compute_swing_score(
         status_label = "○ 관망"
         exit_reason = ""
 
-    # 20일선 눌림 추가매수 구간 & 60일선 이탈 기준가
+    # 종목별 14일 ATR% + 시장 장세(bench_above_ma60) 맞춤 20일선 추가매수 구간 & 60일선 손절 기준가
+    tr_pcts = []
+    recent_r = rows[-15:]
+    for i in range(1, len(recent_r)):
+        prev_cl = float(recent_r[i - 1][4])
+        hi_v = float(recent_r[i][2])
+        lo_v = float(recent_r[i][3])
+        if prev_cl > 0 and hi_v > 0 and lo_v > 0:
+            tr = max(hi_v - lo_v, abs(hi_v - prev_cl), abs(lo_v - prev_cl))
+            tr_pcts.append((tr / prev_cl) * 100.0)
+    atr14_pct = (sum(tr_pcts) / len(tr_pcts)) if tr_pcts else 2.5
+    atr14_pct = max(1.2, min(6.5, atr14_pct))
+
     ma20 = t_res["ma20"] or cur
     ma60 = t_res["ma60"] or cur * 0.94
-    add_lo = krx_round(ma20 * 0.985, "down")
-    add_hi = krx_round(ma20 * 1.020, "up")
-    stop_ma60 = krx_round(ma60 * 0.990, "down")
+    lo_buf = min(4.5, max(1.0, atr14_pct * (0.80 if not bench_above_ma60 else 0.65)))
+    hi_buf = min(3.5, max(1.0, atr14_pct * (0.42 if not bench_above_ma60 else 0.55)))
+    stop_buf = min(3.8, max(0.8, atr14_pct * (0.45 if not bench_above_ma60 else 0.55)))
+    add_lo = krx_round(ma20 * (1.0 - lo_buf / 100.0), "down")
+    add_hi = krx_round(ma20 * (1.0 + hi_buf / 100.0), "up")
+    if add_hi <= add_lo:
+        add_hi = krx_round(add_lo + krx_tick(add_lo), "up")
+    stop_ma60 = krx_round(ma60 * (1.0 - stop_buf / 100.0), "down")
 
     return {
         "code": code,
@@ -440,6 +457,7 @@ def compute_swing_score(
             "above_ma60": t_res["above_ma60"],
             "dist_ma60_pct": t_res["dist_ma60_pct"],
             "disp20_pct": t_res["disp20_pct"],
+            "atr14_pct": round(atr14_pct, 2),
             "rs20_pct": rs_res["rs20_pct"],
             "rs60_pct": rs_res["rs60_pct"],
             "dd52_pct": hi_res["dd52_pct"],

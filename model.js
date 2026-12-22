@@ -971,7 +971,6 @@ function analyzeIndividualStock(payload) {
     date: latest.date,
     close: latest.close,
     ret1: latest.ret1,
-    vol10: latest.vol10,
     p: out.p,
     down: 1 - out.p,
     score: Math.round(out.p * 100),
@@ -1147,7 +1146,9 @@ function computePhaseForecast(baseP, opts) {
     k200Pct: flip(oRaw.k200Pct),
     peerAvgPct: flip(oRaw.peerAvgPct),
     perpPct: flip(oRaw.perpPct),
-    futFrgnEok: flip(oRaw.futFrgnEok)
+    futFrgnEok: flip(oRaw.futFrgnEok),
+    soxPct: flip(oRaw.soxPct),
+    aiNewsScore: flip(oRaw.aiNewsScore)
   } : oRaw;
   const phase = o.phase || 'preopen';
   const isUs = Boolean(o.isUs);
@@ -1216,6 +1217,10 @@ function computePhaseForecast(baseP, opts) {
       if (isK200DaySessionKst(nowMs) && Number.isFinite(o.k200Pct)) {
         addSig(o.k200Pct, 0.55, '장전 코스피200 선물');
       }
+      if (usCashFresh && Number.isFinite(o.soxPct)) {
+        const soxW = o.isStock ? (o.sector === 'semi' ? 0.45 : 0.15) : (marketKey === 'KOSPI' ? 0.25 : 0.15);
+        addSig(o.soxPct, soxW, '필라델피아 반도체(SOX)');
+      }
       if (usCashFresh && Number.isFinite(o.peerAvgPct)) {
         addSig(o.peerAvgPct, 0.65, '업종 핵심 피어(SOX·NVDA 등)');
       }
@@ -1269,6 +1274,12 @@ function computePhaseForecast(baseP, opts) {
           us_fin:    { maxW: 0.68, beta: 0.78 },
           us_energy: { maxW: 0.74, beta: 0.85 },
           us_ind:    { maxW: 0.66, beta: 0.75 },
+          power_nuclear:   { maxW: 0.72, beta: 0.84 },
+          robotics:        { maxW: 0.76, beta: 0.88 },
+          defense_space:   { maxW: 0.64, beta: 0.70 },
+          commodity_oil:   { maxW: 0.78, beta: 0.90 },
+          commodity_metal: { maxW: 0.74, beta: 0.85 },
+          fx_currency:     { maxW: 0.70, beta: 0.80 },
           general:   { maxW: 0.58, beta: 0.62 }
         }[sec] || { maxW: 0.58, beta: 0.62 };
         const hasNxtPre = !isUs && Number.isFinite(o.nxtPrePct);
@@ -1290,6 +1301,14 @@ function computePhaseForecast(baseP, opts) {
         p = wOvernight * pOvernight + (1 - wOvernight) * p;
         expectedShiftPct = Math.max(-6, Math.min(6, overnightSignal * 0.65));
       }
+    }
+    // 대형 AI 뉴스 심리(|점수| >= 60)는 야간선물 가중치에 과도하게 희석되지 않도록 보존
+    if (Number.isFinite(o.aiNewsScore) && Math.abs(o.aiNewsScore) >= 60) {
+      const mag = Math.min(100, Math.abs(o.aiNewsScore));
+      const newsLogit = Math.sign(o.aiNewsScore) * (0.14 + ((mag - 60) / 40) * 0.10);
+      const pc = Math.max(0.03, Math.min(0.97, p));
+      p = sigmoid(Math.log(pc / (1 - pc)) + newsLogit);
+      factors.push({ label: '✨ AI 대형 뉴스 심리', val: Math.round(o.aiNewsScore), unit: '점' });
     }
   } else {
     // 장중 시초가 대비 종가(양봉/음봉) 예측
@@ -1342,6 +1361,57 @@ function computePhaseForecast(baseP, opts) {
       p = sigmoid(Math.log(pc / (1 - pc)) + levLogit);
       factors.push({ label: o.levEtf.name || '단일종목 2X ETF', val: o.levEtf.disparityPct, unit: '%괴리' });
     }
+    // 키움 실시간 프로그램 순매수 & 공매도 평균가 돌파(숏커버) 반영 (ETF·ETN 제외)
+    if (o.isStock && !isEtf && o.kiwoomFlow && typeof o.kiwoomFlow === 'object') {
+      const kp = o.kiwoomFlow.program;
+      if (kp && Number.isFinite(kp.netAmtEok) && Math.abs(kp.netAmtEok) >= 5) {
+        const progLogit = Math.sign(kp.netAmtEok) * Math.min(0.32, Math.log10(Math.abs(kp.netAmtEok) + 1) * 0.14);
+        const pc = Math.max(0.03, Math.min(0.97, p));
+        p = sigmoid(Math.log(pc / (1 - pc)) + progLogit);
+        factors.push({ label: '키움 프로그램 순매수', val: Number(kp.netAmtEok.toFixed(1)), unit: '억' });
+      }
+      const ks = o.kiwoomFlow.short;
+      if (ks && Number.isFinite(ks.avgPrice) && ks.avgPrice > 0 && Number.isFinite(curPrice) && curPrice > ks.avgPrice && Number.isFinite(ks.weightPct) && ks.weightPct >= 5.0) {
+        const scLogit = Math.min(0.18, 0.08 + (ks.weightPct - 5.0) * 0.015);
+        const pc = Math.max(0.03, Math.min(0.97, p));
+        p = sigmoid(Math.log(pc / (1 - pc)) + scLogit);
+        factors.push({ label: '공매도 평균가 돌파(숏커버)', val: Number(ks.weightPct.toFixed(1)), unit: '%' });
+      }
+    }
+    // 장중 시장 대비 상대강도(RS): 지수 대비 독자 강세/약세 반영 (ETF 제외)
+    if (o.isStock && !isEtf && Number.isFinite(o.stockPct) && Number.isFinite(o.marketPct)) {
+      const rsDiff = o.stockPct - o.marketPct;
+      if (Math.abs(rsDiff) >= 0.8) {
+        const rsLogit = Math.max(-0.22, Math.min(0.22, rsDiff * 0.06));
+        const pc = Math.max(0.03, Math.min(0.97, p));
+        p = sigmoid(Math.log(pc / (1 - pc)) + rsLogit);
+        factors.push({ label: '장중 시장 대비 강도(RS)', val: Number(rsDiff.toFixed(1)), unit: '%p' });
+      }
+    }
+  }
+
+  // 개별 종목 AI 악재 리스크 브레이크 (유상증자·실적쇼크·임상실패 등 비정형 악재 방어)
+  if (o.isStock && !isEtf && o.stockNewsAi && typeof o.stockNewsAi === 'object') {
+    const sAi = o.stockNewsAi;
+    const sSc = Number(sAi.score);
+    const sRisk = String(sAi.riskLevel || 'none');
+    let sLogit = 0;
+    let sLabel = '';
+    if (sRisk === 'high' || (Number.isFinite(sSc) && sSc <= -55)) {
+      sLogit = -0.42;
+      sLabel = '⚠ AI 종목 악재 경계';
+    } else if (sRisk === 'medium' || (Number.isFinite(sSc) && sSc <= -30)) {
+      sLogit = -0.20;
+      sLabel = '⚠ AI 종목 뉴스 주의';
+    } else if (Number.isFinite(sSc) && sSc >= 65) {
+      sLogit = 0.12;
+      sLabel = '✨ AI 종목 호재 뉴스';
+    }
+    if (sLogit !== 0) {
+      const pc = Math.max(0.03, Math.min(0.97, p));
+      p = sigmoid(Math.log(pc / (1 - pc)) + sLogit);
+      factors.push({ label: sLabel, val: Number.isFinite(sSc) ? Math.round(sSc) : 0, unit: '점' });
+    }
   }
 
   p = Math.max(0.04, Math.min(0.96, p));
@@ -1352,6 +1422,12 @@ function computePhaseForecast(baseP, opts) {
       p = 0.5 + (p - 0.5) * (1 - expInfo.dampen);
     }
     factors.push({ label: expInfo.label, val: expInfo.level === 2 ? -15 : (expInfo.level === 1 ? -8 : -3), unit: '%완충' });
+  }
+  // VIX 공포 변동성 구간(>= 25) 과신 완충
+  if (Number.isFinite(o.vix) && o.vix >= 25) {
+    const vixDamp = o.vix >= 32 ? 0.20 : 0.12;
+    p = 0.5 + (p - 0.5) * (1 - vixDamp);
+    factors.push({ label: '⚠ VIX 공포 변동성 완충', val: Number(o.vix.toFixed(1)), unit: 'pt' });
   }
 
   const thr = marketKey === 'NASDAQ' ? 0.58 : 0.60;

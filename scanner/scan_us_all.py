@@ -256,7 +256,26 @@ def fetch_us_stock(sym: str, ko_name: str, sector: str):
     }
 
 
-def score_us_candidate(det):
+def detect_us_market_regime() -> str:
+    """SPY 20/60일선 기준 미국 시장 장세 판정 (bull / neutral / bear)"""
+    try:
+        spy = fetch_us_stock("SPY", "SPY", "지수")
+        rows = (spy or {}).get("rows") or []
+        closes = [r[3] for r in rows if len(r) >= 4 and r[3] > 0]
+        if len(closes) >= 60:
+            c = closes[-1]
+            m20 = sum(closes[-20:]) / 20.0
+            m60 = sum(closes[-60:]) / 60.0
+            if c < m60:
+                return "bear"
+            if c > m20 > m60:
+                return "bull"
+    except Exception:
+        pass
+    return "neutral"
+
+
+def score_us_candidate(det, market_regime: str = "neutral"):
     rows = det["rows"]
     opens = [r[0] for r in rows]
     highs = [r[1] for r in rows]
@@ -369,10 +388,38 @@ def score_us_candidate(det):
     best_c, raw_sc, reasons = concepts[0]
     score = int(max(45, min(96, round(raw_sc))))
 
-    atr_like = sum(((r[1] - r[2]) / r[3]) * 100.0 for r in rows[-10:] if r[3] > 0) / 10.0
-    vol_pct = max(2.5, min(7.0, atr_like))
-    target_price = round(cur * (1.0 + min(0.095, max(0.035, vol_pct * 1.25 / 100.0))), 2)
-    stop_price = round(max(lows[-1] * 0.985, cur * (1.0 - min(0.055, max(0.028, vol_pct * 0.9 / 100.0)))), 2)
+    # 진입/목표/손절가 계산 (종목 True ATR10 + 컨셉 + 미국 시장 장세 연동)
+    tr_pcts = []
+    rec11 = rows[-11:]
+    for i in range(1, len(rec11)):
+        pc = rec11[i - 1][3]
+        if pc > 0 and rec11[i][1] > 0 and rec11[i][2] > 0:
+            tr = max(rec11[i][1] - rec11[i][2], abs(rec11[i][1] - pc), abs(rec11[i][2] - pc))
+            tr_pcts.append((tr / pc) * 100.0)
+    atr_like = (sum(tr_pcts) / len(tr_pcts)) if tr_pcts else (
+        sum(((r[1] - r[2]) / r[3]) * 100.0 for r in rows[-10:] if r[3] > 0) / max(1, len(rows[-10:]))
+    )
+    vol_pct = max(2.0, min(7.0, atr_like))
+
+    c_tp_mult, c_sl_mult = 1.00, 1.00
+    if "숏스퀴즈" in best_c:
+        c_tp_mult, c_sl_mult = 1.22, 1.05
+    elif "돌파" in best_c or "주도" in best_c:
+        c_tp_mult, c_sl_mult = 1.15, 0.92
+    elif "눌림목" in best_c:
+        c_tp_mult, c_sl_mult = 1.00, 0.85
+
+    if market_regime == "bear":
+        c_tp_mult *= 0.82
+        c_sl_mult *= 0.85
+    elif market_regime == "bull":
+        c_tp_mult *= 1.08
+
+    tp_pct_raw = min(9.5, max(2.8, vol_pct * 1.20 * c_tp_mult))
+    sl_pct_raw = min(5.8, max(2.2, vol_pct * 0.90 * c_sl_mult))
+    target_price = round(cur * (1.0 + tp_pct_raw / 100.0), 2)
+    raw_stop = max(lows[-1] * 0.985, cur * (1.0 - sl_pct_raw / 100.0))
+    stop_price = round(min(raw_stop, cur * 0.982), 2)
 
     return {
         "all_concepts": [{"concept": c[0], "score": int(max(45, min(96, round(c[1])))), "reasons": c[2][:3]} for c in concepts],
@@ -508,8 +555,10 @@ def main():
         print("[WARN] 미국 종목 조회 0건 — 기존 picks-us.json을 유지합니다.")
         return
 
+    us_regime = detect_us_market_regime()
+    print(f"      US market regime (SPY): {us_regime}")
     price_map = {d["code"]: d["rows"][-1][3] for d in details if d.get("rows")}
-    scored = [score_us_candidate(d) for d in details]
+    scored = [score_us_candidate(d, market_regime=us_regime) for d in details]
     scored = [x for x in scored if x]
     top5 = pick_diverse_top5(scored)
     if not top5:

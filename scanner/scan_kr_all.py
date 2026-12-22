@@ -332,7 +332,57 @@ def normalize_sector(raw: str) -> str:
     return s[:10]
 
 
-def score_candidate(det):
+def krx_tick(price: float) -> int:
+    if price < 2000:
+        return 1
+    if price < 5000:
+        return 5
+    if price < 20000:
+        return 10
+    if price < 50000:
+        return 50
+    if price < 200000:
+        return 100
+    if price < 500000:
+        return 500
+    return 1000
+
+
+def krx_round(price: float, mode: str = "nearest") -> int:
+    if price <= 0:
+        return 0
+    t = krx_tick(price)
+    if mode == "down":
+        return int(math.floor(price / t) * t)
+    if mode == "up":
+        return int(math.ceil(price / t) * t)
+    return int(round(price / t) * t)
+
+
+def detect_kr_market_regime() -> str:
+    """KODEX 200(069500) 20/60일선 기준 시장 장세 판정 (bull / neutral / bear)"""
+    try:
+        now = datetime.now(KST)
+        start_dt = (now - timedelta(days=130)).strftime("%Y%m%d")
+        end_dt = now.strftime("%Y%m%d")
+        url = f"https://api.finance.naver.com/siseJson.naver?symbol=069500&requestType=1&startTime={start_dt}&endTime={end_dt}&timeframe=day"
+        raw = fetch_text(url, timeout=6.0).replace("'", '"').strip()
+        parsed = json.loads(raw)
+        closes = [parse_num(r[4]) for r in parsed[1:] if isinstance(r, list) and len(r) >= 5 and parse_num(r[4]) > 0]
+        if len(closes) >= 60:
+            c = closes[-1]
+            m20 = sum(closes[-20:]) / 20.0
+            m60 = sum(closes[-60:]) / 60.0
+            if c < m60:
+                return "bear"
+            if c > m20 > m60:
+                return "bull"
+    except Exception:
+        pass
+    return "neutral"
+
+
+def score_candidate(det, market_regime: str = "neutral"):
     """4가지 서로 다른 단기 스윙(1~2일) 컨셉으로 평가해 최고 컨셉 및 추천 이유 산출"""
     rows = det["rows"]
     closes = [r[4] for r in rows]
@@ -518,12 +568,51 @@ def score_candidate(det):
     best_concept, raw_score, reasons = concepts[0]
     score = int(max(45, min(96, round(raw_score))))
 
-    # 진입/목표/손절가 계산 (1~2일 단기 스윙 기준)
-    atr_like = sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-10:] if r[4] > 0) / 10.0
-    vol_pct = max(2.2, min(5.5, atr_like))
-    entry_ref = round(cur)
-    target_price = round(cur * (1.0 + min(0.075, max(0.032, vol_pct * 1.25 / 100.0))))
-    stop_price = round(max(lows[-1] * 0.985, cur * (1.0 - min(0.045, max(0.025, vol_pct * 0.9 / 100.0)))))
+    # 진입/목표/손절가 계산 (종목 True ATR10 + 컨셉 + 시장 장세 + KRX 호가단위 맞춤)
+    tr_pcts = []
+    rec11 = rows[-11:]
+    for i in range(1, len(rec11)):
+        pc = rec11[i - 1][4]
+        if pc > 0 and rec11[i][2] > 0 and rec11[i][3] > 0:
+            tr = max(rec11[i][2] - rec11[i][3], abs(rec11[i][2] - pc), abs(rec11[i][3] - pc))
+            tr_pcts.append((tr / pc) * 100.0)
+    atr_like = (sum(tr_pcts) / len(tr_pcts)) if tr_pcts else (
+        sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-10:] if r[4] > 0) / max(1, len(rows[-10:]))
+    )
+    vol_cap = 7.0 if is_leverage else 5.5
+    vol_pct = max(1.8, min(vol_cap, atr_like))
+
+    # 컨셉별 목표/손절 배수 차등화
+    c_tp_mult, c_sl_mult = 1.00, 1.00
+    if "돌파" in best_concept:
+        c_tp_mult, c_sl_mult = 1.18, 0.92
+    elif "숏커버" in best_concept:
+        c_tp_mult, c_sl_mult = 1.22, 1.05
+    elif "눌림목" in best_concept:
+        c_tp_mult, c_sl_mult = 1.00, 0.85
+    elif "매집" in best_concept or "쌍끌이" in best_concept:
+        c_tp_mult, c_sl_mult = 1.06, 0.95
+    elif "인버스" in best_concept:
+        c_tp_mult, c_sl_mult = 0.92, 0.85
+
+    # 시장 장세 연동 (하락장에서는 정방향 목표·손절 보수 축소, 상승장은 목표 소폭 확대)
+    if not is_inverse:
+        if market_regime == "bear":
+            c_tp_mult *= 0.82
+            c_sl_mult *= 0.85
+        elif market_regime == "bull":
+            c_tp_mult *= 1.08
+
+    tp_pct_raw = min(8.5 if is_leverage else 7.5, max(2.4, vol_pct * 1.20 * c_tp_mult))
+    sl_pct_raw = min(5.5 if is_leverage else 4.8, max(2.0, vol_pct * 0.90 * c_sl_mult))
+    entry_ref = krx_round(cur, "nearest")
+    target_price = krx_round(cur * (1.0 + tp_pct_raw / 100.0), "up")
+    if target_price <= entry_ref:
+        target_price = krx_round(entry_ref + krx_tick(entry_ref), "up")
+    raw_stop = max(lows[-1] * 0.985, cur * (1.0 - sl_pct_raw / 100.0))
+    stop_price = krx_round(min(raw_stop, cur * 0.982), "down")
+    if stop_price >= entry_ref:
+        stop_price = krx_round(entry_ref - krx_tick(entry_ref), "down")
 
     return {
         "all_concepts": [{"concept": c[0], "score": int(max(45, min(96, round(c[1])))), "reasons": c[2][:3]} for c in concepts],
@@ -711,9 +800,11 @@ def main():
             if res:
                 details.append(res)
 
+    market_regime = detect_kr_market_regime()
+    print(f"      KR market regime (069500): {market_regime}")
     scored = []
     for d in details:
-        sc = score_candidate(d)
+        sc = score_candidate(d, market_regime=market_regime)
         if sc:
             scored.append(sc)
 

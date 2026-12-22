@@ -672,7 +672,7 @@ async function scoreNewsWithAi(items, env) {
     lines
   ].join('\n');
 
-  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
   for (const model of models) {
     try {
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
@@ -707,6 +707,85 @@ async function scoreNewsWithAi(items, env) {
         } catch (_) {}
       }
       return { score, reason, model, cached: false };
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
+}
+
+async function scoreStockNewsRiskWithAi(symbol, stockName, items, env) {
+  if (!env || !env.GEMINI_API_KEY || !Array.isArray(items) || !items.length) return null;
+  const now = Date.now();
+  const fp = items.slice(0, 4).map(x => String(x.title || '').slice(0, 18)).join('|');
+  const safeSym = String(symbol || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 24);
+  const kvKey = `ai_stock_risk_v1_${safeSym}`;
+
+  if (env.KIS_TOKEN_KV && safeSym) {
+    try {
+      const raw = await env.KIS_TOKEN_KV.get(kvKey);
+      if (raw) {
+        const c = JSON.parse(raw);
+        if (c && Number.isFinite(c.score) && Number.isFinite(c.ts)) {
+          const ageMs = now - c.ts;
+          if (ageMs < 30 * 60 * 1000 && (c.fp === fp || ageMs < 8 * 60 * 1000)) {
+            return { score: c.score, riskLevel: c.riskLevel || 'none', reason: c.reason || '', model: c.model || '', cached: true };
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const lines = items.slice(0, 5).map((it, i) => `${i + 1}. ${it.title}`).join('\n');
+  const prompt = [
+    `당신은 개별 종목(${stockName}, ${symbol})의 최신 뉴스 리스크 심사기입니다.`,
+    '아래 기사들 중 주가에 치명적인 개별 악재(유상증자, 전환사채/BW, 실적 어닝쇼크, 임상 실패/중단, 거래정지/관리종목, 횡령/배임, 대규모 블록딜/오너 매도, 수주 취소, 대형 리콜/화재)나 강한 개별 호재(대형 수주, 실적 서프라이즈, FDA 승인)가 있는지 판정하세요.',
+    '규칙:',
+    '1) 단순 시황 중계·일반 테마 언급·이미 지나간 가벼운 기사는 score를 -15~+15, riskLevel은 "none"으로 두세요.',
+    '2) 치명적 개별 악재가 확실할 때만 riskLevel을 "high"(score -60~-100), 경계할 악재면 "medium"(score -30~-59)로 지정하세요.',
+    '3) 반드시 아래 JSON으로만 답하세요: {"score": 정수(-100~100), "riskLevel": "high"|"medium"|"none", "reason": "1줄 요약(36자 이내 한국어)"}',
+    '',
+    '[종목 최신 기사]',
+    lines
+  ].join('\n');
+
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
+  for (const model of models) {
+    try {
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 140,
+            responseMimeType: 'application/json'
+          }
+        }),
+        signal: AbortSignal.timeout(4200)
+      });
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 404 || res.status >= 500) continue;
+        break;
+      }
+      const json = await res.json().catch(() => ({}));
+      const rawTxt = (json?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+      const cleaned = rawTxt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      const rawScore = Number(parsed && parsed.score);
+      if (!Number.isFinite(rawScore)) continue;
+      const score = Math.max(-100, Math.min(100, Math.round(rawScore)));
+      const rlRaw = String((parsed && parsed.riskLevel) || 'none').toLowerCase();
+      const riskLevel = (rlRaw === 'high' || rlRaw === 'medium') ? rlRaw : (score <= -60 ? 'high' : score <= -30 ? 'medium' : 'none');
+      const reason = String((parsed && parsed.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (env.KIS_TOKEN_KV && safeSym) {
+        try {
+          await env.KIS_TOKEN_KV.put(kvKey, JSON.stringify({ ts: now, fp, score, riskLevel, reason, model }), { expirationTtl: 3600 });
+        } catch (_) {}
+      }
+      return { score, riskLevel, reason, model, cached: false };
     } catch (_) {
       continue;
     }
@@ -1577,7 +1656,7 @@ async function handleStockRequest(url, env, headers) {
   const sectorKey = SECTOR_PROFILES[reqSector] ? reqSector : (SECTOR_PROFILES[inferred0.sector] ? inferred0.sector : 'general');
   const profile = SECTOR_PROFILES[sectorKey];
   const cache = caches.default;
-  const cKey = new Request(`https://kis-stock-cache.internal/v1113/${encodeURIComponent(target.sym)}/${sectorKey}`);
+  const cKey = new Request(`https://kis-stock-cache.internal/v11252/${encodeURIComponent(target.sym)}/${sectorKey}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
@@ -1634,11 +1713,59 @@ async function handleStockRequest(url, env, headers) {
     return { priceObj: null, invObj: null, levPriceObj: null };
   })();
 
-  // CPU 한도 초과(Error 1102) 방지: 6개 대형 RSS 대신 종목 전용 구글뉴스 1건만 빠르게 조회
+  // 종목 전용 뉴스: 국내는 네이버 증권 종목 API, 미국은 Yahoo Finance 뉴스 API 우선 (+ 구글뉴스 보조)
   const kwRaw = resolvedName.split(' ')[0].replace(/\(.*\)/g, '').trim();
   const kwAlt = kwRaw.replace(/^SK/i, '').replace(/^LG/i, '').replace(/^HD/i, '').trim();
+  const directStockNewsPromise = (async () => {
+    try {
+      if (isKr && krCode) {
+        const res = await fetch(`https://m.stock.naver.com/api/news/stock/${encodeURIComponent(krCode)}?pageSize=6&page=1`, {
+          headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) {
+          const arr = await res.json();
+          const out = [];
+          if (Array.isArray(arr)) {
+            for (const grp of arr) {
+              for (const it of (grp && Array.isArray(grp.items) ? grp.items : [])) {
+                const title = cleanXmlText(it.titleFull || it.title || '');
+                if (!title) continue;
+                const dt = String(it.datetime || '');
+                let pubMs = 0;
+                if (/^\d{12}/.test(dt)) {
+                  pubMs = Date.parse(`${dt.slice(0,4)}-${dt.slice(4,6)}-${dt.slice(6,8)}T${dt.slice(8,10)}:${dt.slice(10,12)}:00+09:00`) || 0;
+                }
+                const url = it.mobileNewsUrl || (it.officeId && it.articleId ? `https://n.news.naver.com/mnews/article/${it.officeId}/${it.articleId}` : '#');
+                out.push({ title, summary: cleanXmlText(it.body || '').slice(0, 90), url, source: it.officeName || '네이버증권', pubMs });
+              }
+            }
+          }
+          if (out.length) return out;
+        }
+      } else if (!isKr && mainData.symbol) {
+        const res = await fetch(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(mainData.symbol)}&newsCount=6&quotesCount=0`, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) {
+          const j = await res.json();
+          const out = [];
+          for (const it of (Array.isArray(j && j.news) ? j.news : [])) {
+            const title = cleanXmlText(it.title || '');
+            if (!title) continue;
+            const pubMs = Number.isFinite(it.providerPublishTime) ? it.providerPublishTime * 1000 : 0;
+            out.push({ title, summary: '', url: it.link || '#', source: it.publisher || 'Yahoo Finance', pubMs });
+          }
+          if (out.length) return out;
+        }
+      }
+    } catch (_) {}
+    return [];
+  })();
   const newsPromises = Promise.all([
-    fetchRssPool('구글뉴스', `https://news.google.com/rss/search?q=${encodeURIComponent(kwRaw + ' 주가 OR 실적')}&hl=ko&gl=KR&ceid=KR:ko`, true)
+    fetchRssPool('구글뉴스', `https://news.google.com/rss/search?q=${encodeURIComponent(kwRaw + ' 주가 OR 실적')}&hl=ko&gl=KR&ceid=KR:ko`, true),
+    directStockNewsPromise
   ]);
 
   const perpCands = getStockPerpCandidates(mainData.symbol, sectorKey);
@@ -1726,14 +1853,8 @@ async function handleStockRequest(url, env, headers) {
     };
   }
 
-  const [gnStock, ...krDirectPools] = newsPools;
-  const kwLower = kwRaw.toLowerCase();
-  const kwAltLower = kwAlt.length >= 2 ? kwAlt.toLowerCase() : '';
-  const directMatched = krDirectPools.flat().filter(it => {
-    const t = `${it.title} ${it.summary || ''}`.toLowerCase();
-    return t.includes(kwLower) || (kwAltLower && t.includes(kwAltLower));
-  });
-  const mergedNews = [...directMatched, ...gnStock].sort((a, b) => b.pubMs - a.pubMs);
+  const [gnStock, directStockItems] = newsPools;
+  const mergedNews = [...(Array.isArray(directStockItems) ? directStockItems : []), ...(Array.isArray(gnStock) ? gnStock : [])].sort((a, b) => b.pubMs - a.pubMs);
   const seenNews = new Set();
   const news = [];
   for (const it of mergedNews) {
@@ -1748,6 +1869,12 @@ async function handleStockRequest(url, env, headers) {
     });
     if (news.length >= 5) break;
   }
+
+  const isEtfResolved = Boolean(inferred.isEtf || inferred.isInverse || inferred.isLeverage);
+  const [kiwoomFlow, stockNewsAi] = await Promise.all([
+    kiwoomFlowPromise,
+    (!isEtfResolved && news.length > 0) ? scoreStockNewsRiskWithAi(mainData.symbol, resolvedName, news, env) : Promise.resolve(null)
+  ]);
 
   const body = JSON.stringify({
     symbol: mainData.symbol,
@@ -1765,10 +1892,11 @@ async function handleStockRequest(url, env, headers) {
     peers: peerResults.filter(Boolean),
     perp: effectivePerp,
     investor: stockInvestor,
-    kiwoomFlow: await kiwoomFlowPromise,
+    kiwoomFlow,
     leverageEtf,
     sessionTag,
-    news
+    news,
+    stockNewsAi
   });
 
   await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } }));
@@ -2055,12 +2183,12 @@ async function handleTickRequest(url, env, headers) {
 
 async function fetchSlowLiveBundle(kst, weekendMode, env) {
   const cache = caches.default;
-  const cKey = new Request('https://kis-slow-bundle.internal/v11241/slow');
+  const cKey = new Request('https://kis-slow-bundle.internal/v11250/slow');
   const hit = await cache.match(cKey);
   if (hit) {
     try { return await hit.json(); } catch (_) {}
   }
-  const [news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg] = await Promise.all([
+  const [news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg, sox] = await Promise.all([
     fetchLiveNews(kst, env),
     fetchYahooQuoteWithSeries('^KS11'),
     fetchYahooQuoteWithSeries('^KQ11'),
@@ -2073,9 +2201,10 @@ async function fetchSlowLiveBundle(kst, weekendMode, env) {
     fetchYahooQuoteWithSeries('JPY=X'),
     fetchYahooQuoteWithSeries('CNY=X'),
     fetchYahooQuoteWithSeries('SI=F'),
-    fetchYahooQuoteWithSeries('HG=F')
+    fetchYahooQuoteWithSeries('HG=F'),
+    fetchYahooQuoteWithSeries('^SOX')
   ]);
-  const out = { news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg };
+  const out = { news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg, sox };
   await cache.put(cKey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } }));
   return out;
 }
@@ -2130,7 +2259,7 @@ async function handleAiBriefRequest(request, env, headers) {
     `• **대응·손절선**: 참고할 구체적 가격 또는 조건`
   ].join('\n');
 
-  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
   let lastErr = '제미나이 응답을 받지 못했습니다.';
   for (const model of models) {
     try {
@@ -3014,7 +3143,7 @@ export default {
     }
 
     const cache = caches.default;
-    const respCacheKey = new Request('https://kis-live-cache.internal/v1111/live');
+    const respCacheKey = new Request('https://kis-live-cache.internal/v11250/live');
     const cachedResp = await cache.match(respCacheKey);
     if (cachedResp) {
       const body = await cachedResp.text();
@@ -3068,7 +3197,7 @@ export default {
       weekendMode ? fetchTradFiPerpQuote([{ hl: 'GOLD', okx: 'XAU-USDT-SWAP', bin: 'XAUUSDT' }]) : Promise.resolve(null),
       fetchYahooQuoteWithSeries('EWY')
     ]);
-    const { news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg } = slowBundle || {};
+    const { news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg, sox } = slowBundle || {};
 
     if (nq) { futures.NQ = nq.price; futures.NQ_pct = nq.pct; futures.series.NQ = nq.series; }
     if (es) { futures.ES = es.price; futures.ES_pct = es.pct; futures.series.ES = es.series; }
@@ -3116,6 +3245,7 @@ export default {
     if (cny) { futures.CNY = cny.price; futures.CNY_pct = cny.pct; }
     if (si)  { futures.SI  = si.price;  futures.SI_pct  = si.pct;  }
     if (hg)  { futures.HG  = hg.price;  futures.HG_pct  = hg.pct;  }
+    if (sox) { futures.SOX = sox.price; futures.SOX_pct = sox.pct; }
     if (ixY) {
       indices.NASDAQ = { close: ixY.price, pct: ixY.pct, open: ixY.open };
     }

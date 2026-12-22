@@ -301,7 +301,7 @@ def build_official_events(templates: list[dict], today: date, horizon_days: int 
             py = chosen_yr - back
             p_iso = fixed_map.get(str(py))
             if not p_iso and tpl.get("date_rule") == "kr_yearend_div":
-                p_iso = calc_kr_yearend_div_date(py).isoformat()
+                p_iso = compute_kr_yearend_div_date(py).isoformat()
             if p_iso:
                 prev_dates.append(p_iso)
         out.append({
@@ -336,7 +336,7 @@ def build_recent_past_events(
         for yr in (today.year, today.year - 1):
             f_str = fixed_map.get(str(yr))
             if not f_str and tpl.get("date_rule") == "kr_yearend_div":
-                f_str = calc_kr_yearend_div_date(yr).isoformat()
+                f_str = compute_kr_yearend_div_date(yr).isoformat()
             if not f_str:
                 continue
             try:

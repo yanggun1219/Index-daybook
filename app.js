@@ -488,6 +488,9 @@ function computeActiveIndex() {
     cnyPct: futObj.CNY_pct,
     siPct: futObj.SI_pct,
     hgPct: futObj.HG_pct,
+    soxPct: futObj.SOX_pct,
+    vix: futObj.VIX,
+    aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
     k200Pct: futObj.K200_pct,
     investor: state.liveInvestors[key] || null,
     futFrgnEok: (key === 'KOSPI' && state.liveInvestors.FUTURES && Number.isFinite(state.liveInvestors.FUTURES.frgn)) ? state.liveInvestors.FUTURES.frgn : NaN
@@ -1124,9 +1127,8 @@ function evaluateScalpCheck(nowMs) {
     const fut = state.marketsData.FUTURES || {};
     const leadVals = [];
     if (isEtfProduct && sp && Array.isArray(sp.peers) && sp.peers.length) {
-      sp.peers.forEach(prIt => {
-        if (prIt && Number.isFinite(prIt.pct)) leadVals.push(isInvProduct ? -prIt.pct : prIt.pct);
-      });
+      const pAvg = computeLatestPeerAvgPct(sp.peers);
+      if (Number.isFinite(pAvg)) leadVals.push(isInvProduct ? -pAvg : pAvg);
     }
     if (Number.isFinite(fut.NQ_pct)) leadVals.push(isInvProduct ? -fut.NQ_pct : fut.NQ_pct);
     if (isStock && sp && sp.sessionTag === 'NXT 프리장') {
@@ -2394,7 +2396,23 @@ function renderDrawer() {
     const isAiSent = newsObj.sentimentSource === 'ai';
     const sentReason = String(newsObj.sentimentReason || '').trim();
     const sCol = sent > 5 ? c.up : sent < -5 ? c.down : c.muted;
-    let html = `<div class="p-3 rounded-2xl space-y-1" style="${tileStyle}">
+    let html = '';
+    const stAi = (state.tab === 'STOCK' && state.stockPayload && state.stockPayload.stockNewsAi) ? state.stockPayload.stockNewsAi : null;
+    if (stAi && Number.isFinite(stAi.score)) {
+      const isHi = stAi.riskLevel === 'high' || stAi.score <= -55;
+      const isMed = !isHi && (stAi.riskLevel === 'medium' || stAi.score <= -30);
+      const stCol = isHi || isMed ? c.down : (stAi.score >= 40 ? c.up : c.muted);
+      const stTag = isHi ? '⚠ 악재 경계' : (isMed ? '⚠ 뉴스 주의' : (stAi.score >= 40 ? '✨ 호재 우위' : '● 특이 악재 없음'));
+      const stReason = String(stAi.reason || '').trim();
+      html += `<div class="p-3 rounded-2xl space-y-1 mb-2" style="${tileStyle}${isHi ? ` border:1px solid ${c.down};` : ''}">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold opacity-85 flex items-center gap-1.5">종목 뉴스 리스크 <span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md" style="background:${state.dark ? 'rgba(99,102,241,0.22)' : '#EEF2FF'}; color:${state.dark ? '#A5B4FC' : '#4338CA'};">✨ AI</span></span>
+          <span class="font-black tabular" style="color:${stCol}">${stTag} (${stAi.score > 0 ? '+' : ''}${stAi.score}점)</span>
+        </div>
+        ${stReason ? `<div class="text-[10.5px] font-semibold opacity-75 leading-snug break-keep">${stReason}</div>` : ''}
+      </div>`;
+    }
+    html += `<div class="p-3 rounded-2xl space-y-1" style="${tileStyle}">
       <div class="flex items-center justify-between gap-2">
         <span class="font-bold opacity-75 flex items-center gap-1.5">실시간 증시 뉴스 투심${isAiSent ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md" style="background:${state.dark ? 'rgba(99,102,241,0.22)' : '#EEF2FF'}; color:${state.dark ? '#A5B4FC' : '#4338CA'};">✨ AI</span>` : ''}</span>
         <span class="font-black tabular" style="color:${sCol}">${sent > 0 ? '+' : ''}${sent}점</span>
@@ -3155,6 +3173,9 @@ async function fetchStockData(query, silent = false) {
         const ld = await liveRes.json();
         if (ld.futures) state.marketsData.FUTURES = ld.futures;
         if (ld.indices) state.liveIndices = ld.indices;
+        if (ld.investors) state.liveInvestors = ld.investors;
+        if (ld.candles) state.liveCandles = ld.candles;
+        if (ld.news) state.marketsData.NEWS = ld.news;
         if (ld.intradayTrail) state.intradayTrail = ld.intradayTrail;
         if (ld.updatedKst) state.liveUpdatedKst = ld.updatedKst;
       } catch (_) {}
@@ -3167,7 +3188,7 @@ async function fetchStockData(query, silent = false) {
     state.stockDisplayNameHint = '';
     state.stockPayload = data;
     recordRecentStock(data.name || q, q, data.isKr && data.symbol ? data.symbol.split('.')[0] : '');
-    let analysis = typeof analyzeStockSeries === 'function' ? analyzeStockSeries(data) : null;
+    let analysis = typeof analyzeIndividualStock === 'function' ? analyzeIndividualStock(data) : null;
     if (analysis && data.perp && typeof applyStockPerpOverlay === 'function') {
       analysis.perp = data.perp;
       analysis = applyStockPerpOverlay(analysis, true);
@@ -3178,6 +3199,10 @@ async function fetchStockData(query, silent = false) {
     const activePhase = state.phaseOverride || autoInfo.phase;
     const last = data.rows && data.rows.length ? data.rows[data.rows.length - 1] : null;
     const fut = state.marketsData.FUTURES || {};
+    const newsObj = state.marketsData.NEWS || {};
+    const mktLive = data.isKr
+      ? ((String(data.symbol || '').endsWith('.KQ') && state.liveIndices.KOSDAQ) ? state.liveIndices.KOSDAQ : state.liveIndices.KOSPI)
+      : state.liveIndices.NASDAQ;
     state.stockPhaseResult = computePhaseForecast(analysis ? analysis.p : 0.5, {
       phase: activePhase,
       isUs: !data.isKr,
@@ -3191,6 +3216,8 @@ async function fetchStockData(query, silent = false) {
       vol: analysis ? analysis.vol10 : 2.1,
       curPrice: last ? last[1] : NaN,
       todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+      stockPct: last && Number.isFinite(last[2]) ? last[2] : NaN,
+      marketPct: mktLive && Number.isFinite(mktLive.pct) ? mktLive.pct : NaN,
       krxNightPct: fut.KRX_NIGHT_pct,
       ewyPct: fut.EWY_pct,
       nqPct: fut.NQ_pct,
@@ -3203,6 +3230,11 @@ async function fetchStockData(query, silent = false) {
       cnyPct: fut.CNY_pct,
       siPct: fut.SI_pct,
       hgPct: fut.HG_pct,
+      soxPct: fut.SOX_pct,
+      vix: fut.VIX,
+      aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
+      stockNewsAi: data.stockNewsAi || null,
+      kiwoomFlow: data.kiwoomFlow || null,
       peerAvgPct: computeLatestPeerAvgPct(data.peers),
       nxtPrePct: getNxtPrePct(data),
       perpPct: data.perp ? data.perp.pct : NaN,
@@ -3308,30 +3340,42 @@ function bindEvents() {
       const autoInfo = detectSessionPhase(data.symbol, Date.now());
       const last = data.rows[data.rows.length - 1];
       const fut = state.marketsData.FUTURES || {};
+      const newsObj = state.marketsData.NEWS || {};
+      const mktLive = data.isKr
+        ? ((String(data.symbol || '').endsWith('.KQ') && state.liveIndices.KOSDAQ) ? state.liveIndices.KOSDAQ : state.liveIndices.KOSPI)
+        : state.liveIndices.NASDAQ;
       state.stockPhaseResult = computePhaseForecast(state.stockAnalysis ? state.stockAnalysis.p : 0.5, {
         phase: state.phaseOverride,
         isUs: !data.isKr,
         marketKey: data.isKr ? 'KOSPI' : 'NASDAQ',
         isStock: true,
         sector: data.sector || 'general',
-      isInverse: Boolean(data.isInverse),
-      isLeverage: Boolean(data.isLeverage),
-      isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
+        isInverse: Boolean(data.isInverse),
+        isLeverage: Boolean(data.isLeverage),
+        isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
         progress: autoInfo.progress || 0.45,
         vol: state.stockAnalysis ? state.stockAnalysis.vol10 : 2.1,
         curPrice: last ? last[1] : NaN,
         todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+        stockPct: last && Number.isFinite(last[2]) ? last[2] : NaN,
+        marketPct: mktLive && Number.isFinite(mktLive.pct) ? mktLive.pct : NaN,
         krxNightPct: fut.KRX_NIGHT_pct,
         ewyPct: fut.EWY_pct,
         nqPct: fut.NQ_pct,
+        ixicPct: state.liveIndices.NASDAQ ? state.liveIndices.NASDAQ.pct : NaN,
         esPct: fut.ES_pct,
         k200Pct: fut.K200_pct,
-      tnxPct: fut.TNX_pct,
-      btcPct: fut.BTC_pct,
-      jpyPct: fut.JPY_pct,
-      cnyPct: fut.CNY_pct,
-      siPct: fut.SI_pct,
-      hgPct: fut.HG_pct,
+        tnxPct: fut.TNX_pct,
+        btcPct: fut.BTC_pct,
+        jpyPct: fut.JPY_pct,
+        cnyPct: fut.CNY_pct,
+        siPct: fut.SI_pct,
+        hgPct: fut.HG_pct,
+        soxPct: fut.SOX_pct,
+        vix: fut.VIX,
+        aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
+        stockNewsAi: data.stockNewsAi || null,
+        kiwoomFlow: data.kiwoomFlow || null,
         peerAvgPct: computeLatestPeerAvgPct(data.peers),
         nxtPrePct: getNxtPrePct(data),
         perpPct: data.perp ? data.perp.pct : NaN,
@@ -3541,6 +3585,8 @@ async function runSingleTick() {
       last[1] = d.close;
       if (Number.isFinite(d.pct)) last[2] = d.pct;
       if (Number.isFinite(d.open)) last[3] = d.open;
+      if (Number.isFinite(d.high)) last[4] = d.high;
+      if (Number.isFinite(d.low)) last[5] = d.low;
     }
 
     if (priceEl) {
@@ -3683,11 +3729,15 @@ async function enrichHoldingsLiveProfiles(force = false) {
         const ld = await lr.json();
         if (ld.futures) state.marketsData.FUTURES = ld.futures;
         if (ld.indices) state.liveIndices = ld.indices;
+        if (ld.investors) state.liveInvestors = ld.investors;
+        if (ld.candles) state.liveCandles = ld.candles;
+        if (ld.news) state.marketsData.NEWS = ld.news;
         if (ld.updatedKst) state.liveUpdatedKst = ld.updatedKst;
       }
     } catch (_) {}
 
     const fut = state.marketsData.FUTURES || {};
+    const newsObj = state.marketsData.NEWS || {};
     const liveNas = state.liveIndices && state.liveIndices.NASDAQ ? state.liveIndices.NASDAQ.pct : NaN;
 
     // 2) 단타 보유 종목별로 정밀분석과 100% 동일한 model.js 엔진 실행
@@ -3699,26 +3749,31 @@ async function enrichHoldingsLiveProfiles(force = false) {
         const data = await resp.json();
         if (!data || !Array.isArray(data.rows) || data.rows.length < 6) return;
 
-        let analysis = typeof analyzeStockSeries === 'function' ? analyzeStockSeries(data) : null;
+        let analysis = typeof analyzeIndividualStock === 'function' ? analyzeIndividualStock(data) : null;
         if (analysis && data.perp && typeof applyStockPerpOverlay === 'function') {
           analysis.perp = data.perp;
           analysis = applyStockPerpOverlay(analysis, true);
         }
         const autoInfo = detectSessionPhase(data.symbol, Date.now());
         const last = data.rows[data.rows.length - 1];
+        const mktLive = data.isKr
+          ? ((String(data.symbol || '').endsWith('.KQ') && state.liveIndices.KOSDAQ) ? state.liveIndices.KOSDAQ : state.liveIndices.KOSPI)
+          : state.liveIndices.NASDAQ;
         const phaseRes = computePhaseForecast(analysis ? analysis.p : 0.5, {
           phase: autoInfo.phase,
           isUs: !data.isKr,
           marketKey: data.isKr ? 'KOSPI' : 'NASDAQ',
           isStock: true,
           sector: data.sector || 'general',
-      isInverse: Boolean(data.isInverse),
-      isLeverage: Boolean(data.isLeverage),
-      isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
+          isInverse: Boolean(data.isInverse),
+          isLeverage: Boolean(data.isLeverage),
+          isEtf: Boolean(data.isEtf || data.isInverse || data.isLeverage),
           progress: autoInfo.progress,
           vol: analysis ? analysis.vol10 : 2.1,
           curPrice: last ? last[1] : NaN,
           todayOpen: last && Number.isFinite(last[3]) ? last[3] : NaN,
+          stockPct: last && Number.isFinite(last[2]) ? last[2] : NaN,
+          marketPct: mktLive && Number.isFinite(mktLive.pct) ? mktLive.pct : NaN,
           krxNightPct: fut.KRX_NIGHT_pct,
           ewyPct: fut.EWY_pct,
           nqPct: fut.NQ_pct,
@@ -3731,6 +3786,11 @@ async function enrichHoldingsLiveProfiles(force = false) {
           cnyPct: fut.CNY_pct,
           siPct: fut.SI_pct,
           hgPct: fut.HG_pct,
+          soxPct: fut.SOX_pct,
+          vix: fut.VIX,
+          aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
+          stockNewsAi: data.stockNewsAi || null,
+          kiwoomFlow: data.kiwoomFlow || null,
           peerAvgPct: computeLatestPeerAvgPct(data.peers),
           nxtPrePct: getNxtPrePct(data),
           perpPct: data.perp ? data.perp.pct : NaN,
