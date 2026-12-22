@@ -549,6 +549,39 @@ function buildHistories(rows, key, data, horizon) {
   return { base, enhanced };
 }
 
+function summarizeBacktest(histEnhanced, key, rows) {
+  const arr = Array.isArray(histEnhanced) ? histEnhanced : [];
+  const thr = getConvictionThreshold(key);
+  let n = 0;
+  let brierSum = 0;
+  let baseBrierSum = 0;
+  let hiCount = 0;
+  let hiHit = 0;
+
+  for (let i = 0; i < arr.length; i++) {
+    const pred = arr[i];
+    if (!pred || !Number.isFinite(pred.p)) continue;
+    const y = Array.isArray(rows) ? forwardReturn(rows, i, 1) : null;
+    if (y === null || !Number.isFinite(y)) continue;
+    const actualUp = y > 0 ? 1 : 0;
+    const baseP = Number.isFinite(pred.base) ? pred.base : 0.5;
+    brierSum += (pred.p - actualUp) ** 2;
+    baseBrierSum += (baseP - actualUp) ** 2;
+    n += 1;
+    if (pred.p >= thr || pred.p <= 1 - thr) {
+      hiCount += 1;
+      if ((pred.p >= 0.5) === (y > 0)) hiHit += 1;
+    }
+  }
+  return {
+    n,
+    brier: n ? brierSum / n : null,
+    baseBrier: n ? baseBrierSum / n : null,
+    hiCount,
+    hiAcc: hiCount >= 5 ? hiHit / hiCount : null
+  };
+}
+
 function forecastSingleDay(rows, targetIdx, key, data, horizon) {
   const h = horizon || 1;
   const baseMeta = key === 'NASDAQ' ? FEATURE_META.US : FEATURE_META.KR;

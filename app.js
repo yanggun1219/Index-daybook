@@ -2616,23 +2616,29 @@ function renderDrawer() {
     let verifyHtml = '';
     if (state.tab === 'STOCK' && state.stockAnalysis && state.stockAnalysis.backtest) {
       const bt = state.stockAnalysis.backtest;
+      const bmTxt = Number.isFinite(bt.brierModel) ? bt.brierModel.toFixed(4) : '-';
+      const bbTxt = Number.isFinite(bt.brierBase) ? bt.brierBase.toFixed(4) : '-';
+      const hiTxt = Number.isFinite(bt.hiAcc) ? `${(bt.hiAcc * 100).toFixed(1)}% (${bt.hiN || 0}회)` : '-';
       verifyHtml = `<div class="p-3 rounded-2xl space-y-1.5 tabular" style="${tileStyle}">
-        <div class="text-[11px] font-extrabold opacity-70">개별 종목 5년 워크포워드 검증 (${bt.n}거래일)</div>
-        <div class="flex justify-between"><span>모델 Brier (낮을수록 우수)</span><span class="font-extrabold">${bt.brierModel.toFixed(4)} (기준 ${bt.brierBase.toFixed(4)})</span></div>
-        <div class="flex justify-between"><span>고확신 구간 적중률</span><span class="font-extrabold">${bt.hiAcc !== null ? bt.hiAcc.toFixed(1) + '%' : '-'}</span></div>
+        <div class="text-[11px] font-extrabold opacity-70">개별 종목 워크포워드 검증 (${bt.n || 0}거래일)</div>
+        <div class="flex justify-between"><span>모델 Brier (낮을수록 우수)</span><span class="font-extrabold">${bmTxt} (기준 ${bbTxt})</span></div>
+        <div class="flex justify-between"><span>고확신 구간 적중률</span><span class="font-extrabold">${hiTxt}</span></div>
       </div>`;
     } else if (state.tab !== 'STOCK') {
       const key = state.tab;
       if (!state.historyCache[key]) {
         const rows = state.marketsData[key] || [];
         const hist = buildHistories(rows, key, state.marketsData, 1);
-        state.historyCache[key] = summarizeBacktest(hist.enhanced, key);
+        state.historyCache[key] = summarizeBacktest(hist.enhanced, key, rows);
       }
       const st = state.historyCache[key];
+      const sbTxt = (st && Number.isFinite(st.brier)) ? st.brier.toFixed(4) : '-';
+      const sbbTxt = (st && Number.isFinite(st.baseBrier)) ? st.baseBrier.toFixed(4) : '-';
+      const shiTxt = (st && Number.isFinite(st.hiAcc)) ? `${(st.hiAcc * 100).toFixed(1)}% (${st.hiCount || 0}회)` : `- (${st ? (st.hiCount || 0) : 0}회)`;
       verifyHtml = `<div class="p-3 rounded-2xl space-y-1.5 tabular" style="${tileStyle}">
         <div class="text-[11px] font-extrabold opacity-70">${MARKET_LABELS[key]} 과거 워크포워드 검증 (${st ? st.n : 0}일)</div>
-        <div class="flex justify-between"><span>모델 Brier 점수</span><span class="font-extrabold">${st ? st.brier.toFixed(4) : '-'} (기준 ${st ? st.baseBrier.toFixed(4) : '-'})</span></div>
-        <div class="flex justify-between"><span>고확신 구간 적중률</span><span class="font-extrabold">${st && st.hiAcc !== null ? (st.hiAcc * 100).toFixed(1) + '%' : '-'} (${st ? st.hiCount : 0}회)</span></div>
+        <div class="flex justify-between"><span>모델 Brier 점수</span><span class="font-extrabold">${sbTxt} (기준 ${sbbTxt})</span></div>
+        <div class="flex justify-between"><span>고확신 구간 적중률</span><span class="font-extrabold">${shiTxt}</span></div>
       </div>`;
     }
 
