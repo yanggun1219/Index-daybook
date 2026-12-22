@@ -806,7 +806,12 @@ function renderContextPanel() {
     const thirdSub = lBal !== null
       ? `잔고 ${fmtNum(lBal, 0)}주${kl.dt ? ' (' + kl.dt.slice(4,6) + '/' + kl.dt.slice(6,8) + ')' : ''}`
       : (sp.sessionTag || 'KRX 실시간');
-    box.innerHTML = `<div class="flex items-center justify-between mb-2.5">
+    const badDisc = (sp.badDisclosure && sp.badDisclosure.hasBad) ? sp.badDisclosure : null;
+    const badDiscHtml = badDisc ? `<div class="mb-2.5 p-2.5 rounded-2xl text-[11px] font-bold" style="background:${state.dark ? 'rgba(244,63,94,0.16)' : '#FFF1F2'}; border:1px solid ${c.down}; color:${c.down};">
+      <div>🚨 최근 공식 악재 공시 감지 (${badDisc.datetime || badDisc.author || 'KRX/DART'})</div>
+      <div class="text-[10.5px] font-semibold mt-0.5 break-keep" style="color:${c.text};">${badDisc.title || ''}</div>
+    </div>` : '';
+    box.innerHTML = badDiscHtml + `<div class="flex items-center justify-between mb-2.5">
         <span class="text-xs font-extrabold">⚡ 키움 실시간 수급</span>
         <span class="text-[10px] font-bold opacity-55">${sp.sessionTag || 'KRX·NXT 통합'}</span>
       </div>
@@ -1808,6 +1813,11 @@ function renderPicksView() {
           insightLines.push(`• <b>현재 강세 갈래</b>: <b>${bestC.concept}</b> (${Number(bestC.winRate).toFixed(0)}% / ${fmtSigned(bestC.avgRet, '%')})${warnTxt}`);
         }
       }
+      const tuneList = Array.isArray(osd.tuning) ? osd.tuning.filter(t => t && Number(t.n || 0) > 0) : [];
+      if (tuneList.length) {
+        const tSummary = tuneList.slice(0, 4).map(t => `<b>${t.label}</b>: ${t.note}`).join(' · ');
+        insightLines.push(`• <b>🤖 자가 보정</b>: ${tSummary}`);
+      }
       if (nTot < 10) {
         insightLines.push(`• <span class="opacity-65">표본 ${nTot}건 — 20건 이상 쌓이면 통계 신뢰도가 올라갑니다.</span>`);
       }
@@ -2397,6 +2407,13 @@ function renderDrawer() {
     const sentReason = String(newsObj.sentimentReason || '').trim();
     const sCol = sent > 5 ? c.up : sent < -5 ? c.down : c.muted;
     let html = '';
+    const badDiscDrawer = (state.tab === 'STOCK' && state.stockPayload && state.stockPayload.badDisclosure && state.stockPayload.badDisclosure.hasBad) ? state.stockPayload.badDisclosure : null;
+    if (badDiscDrawer) {
+      html += `<div class="p-3 rounded-2xl space-y-1 mb-2" style="background:${state.dark ? 'rgba(244,63,94,0.16)' : '#FFF1F2'}; border:1px solid ${c.down};">
+        <div class="font-black text-xs" style="color:${c.down};">🚨 공식 악재 공시 경계 (${badDiscDrawer.datetime || '최근'})</div>
+        <div class="text-[11px] font-bold leading-snug break-keep">${badDiscDrawer.title || ''}</div>
+      </div>`;
+    }
     const stAi = (state.tab === 'STOCK' && state.stockPayload && state.stockPayload.stockNewsAi) ? state.stockPayload.stockNewsAi : null;
     if (stAi && Number.isFinite(stAi.score)) {
       const isHi = stAi.riskLevel === 'high' || stAi.score <= -55;
@@ -3234,6 +3251,7 @@ async function fetchStockData(query, silent = false) {
       vix: fut.VIX,
       aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
       stockNewsAi: data.stockNewsAi || null,
+      badDisclosure: data.badDisclosure || null,
       kiwoomFlow: data.kiwoomFlow || null,
       peerAvgPct: computeLatestPeerAvgPct(data.peers),
       nxtPrePct: getNxtPrePct(data),
@@ -3375,6 +3393,7 @@ function bindEvents() {
         vix: fut.VIX,
         aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
         stockNewsAi: data.stockNewsAi || null,
+        badDisclosure: data.badDisclosure || null,
         kiwoomFlow: data.kiwoomFlow || null,
         peerAvgPct: computeLatestPeerAvgPct(data.peers),
         nxtPrePct: getNxtPrePct(data),
@@ -3790,6 +3809,7 @@ async function enrichHoldingsLiveProfiles(force = false) {
           vix: fut.VIX,
           aiNewsScore: (newsObj.sentimentSource === 'ai' && Number.isFinite(newsObj.sentiment)) ? newsObj.sentiment : NaN,
           stockNewsAi: data.stockNewsAi || null,
+          badDisclosure: data.badDisclosure || null,
           kiwoomFlow: data.kiwoomFlow || null,
           peerAvgPct: computeLatestPeerAvgPct(data.peers),
           nxtPrePct: getNxtPrePct(data),

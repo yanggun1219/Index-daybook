@@ -1413,6 +1413,12 @@ function computePhaseForecast(baseP, opts) {
       factors.push({ label: sLabel, val: Number.isFinite(sSc) ? Math.round(sSc) : 0, unit: '점' });
     }
   }
+  // KRX/DART 공식 치명적 악재 공시 브레이크 (유상증자·CB·계약해지·거래정지·횡령 등)
+  if (o.isStock && !isEtf && o.badDisclosure && o.badDisclosure.hasBad) {
+    const pc = Math.max(0.03, Math.min(0.97, p));
+    p = sigmoid(Math.log(pc / (1 - pc)) - 0.48);
+    factors.push({ label: '🚨 공식 악재 공시 경계', val: -1, unit: '건' });
+  }
 
   p = Math.max(0.04, Math.min(0.96, p));
   // 선물·옵션 만기일(네 마녀의 날 / 월물 옵션만기) 변동성·왜곡 완충 반영

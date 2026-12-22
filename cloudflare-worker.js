@@ -793,6 +793,38 @@ async function scoreStockNewsRiskWithAi(symbol, stockName, items, env) {
   return null;
 }
 
+async function fetchKrBadDisclosure(krCode) {
+  if (!krCode || !/^\d{6}$/.test(krCode)) return { hasBad: false };
+  const badRe = /(유상증자결정|주주배정|제3자배정유상증자|전환사채권발행결정|신주인수권부사채권발행결정|교환사채권발행결정|감자결정|단일판매.*공급계약해지|공급계약\s*해지|매매거래정지|관리종목지정|상장폐지|횡령|배임|회생절차개시|파산신청|영업정지|임상.*중단|임상.*실패|불성실공시법인)/i;
+  const fpRe = /(\(종속회사|\(자회사|종속회사의|발행가액확정|발행가액\s*확정|청약결과|납입완료|매매거래정지해제|거래정지\s*해제|관리종목지정해제|지정예고해제|불성실공시법인미지정|발행결정철회|유상증자결정철회|전환사채.*철회)/i;
+  try {
+    const res = await fetch(`https://m.stock.naver.com/api/stock/${encodeURIComponent(krCode)}/disclosure?page=1&pageSize=8`, {
+      headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://m.stock.naver.com/' },
+      signal: AbortSignal.timeout(2800)
+    });
+    if (!res.ok) return { hasBad: false };
+    const arr = await res.json();
+    if (!Array.isArray(arr)) return { hasBad: false };
+    const cutoffMs = Date.now() - 4 * 24 * 3600 * 1000;
+    for (const it of arr) {
+      const title = String((it && it.title) || '').trim();
+      if (!title || fpRe.test(title) || !badRe.test(title)) continue;
+      const dtStr = String((it && it.datetime) || '').trim();
+      if (dtStr.length >= 10) {
+        const ms = Date.parse(dtStr.length >= 16 ? `${dtStr.slice(0, 16)}:00+09:00` : `${dtStr.slice(0, 10)}T09:00:00+09:00`);
+        if (Number.isFinite(ms) && ms < cutoffMs) continue;
+      }
+      return {
+        hasBad: true,
+        title,
+        datetime: dtStr.slice(0, 16).replace('T', ' '),
+        author: String((it && it.author) || 'KRX/DART')
+      };
+    }
+  } catch (_) {}
+  return { hasBad: false };
+}
+
 function matchSentimentWord(text, w) {
   if (/^[a-z]+$/.test(w)) {
     return new RegExp(`\\b${w}\\b`, 'i').test(text);
@@ -1656,7 +1688,7 @@ async function handleStockRequest(url, env, headers) {
   const sectorKey = SECTOR_PROFILES[reqSector] ? reqSector : (SECTOR_PROFILES[inferred0.sector] ? inferred0.sector : 'general');
   const profile = SECTOR_PROFILES[sectorKey];
   const cache = caches.default;
-  const cKey = new Request(`https://kis-stock-cache.internal/v11252/${encodeURIComponent(target.sym)}/${sectorKey}`);
+  const cKey = new Request(`https://kis-stock-cache.internal/v11260/${encodeURIComponent(target.sym)}/${sectorKey}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
@@ -1871,9 +1903,10 @@ async function handleStockRequest(url, env, headers) {
   }
 
   const isEtfResolved = Boolean(inferred.isEtf || inferred.isInverse || inferred.isLeverage);
-  const [kiwoomFlow, stockNewsAi] = await Promise.all([
+  const [kiwoomFlow, stockNewsAi, badDisclosure] = await Promise.all([
     kiwoomFlowPromise,
-    (!isEtfResolved && news.length > 0) ? scoreStockNewsRiskWithAi(mainData.symbol, resolvedName, news, env) : Promise.resolve(null)
+    (!isEtfResolved && news.length > 0) ? scoreStockNewsRiskWithAi(mainData.symbol, resolvedName, news, env) : Promise.resolve(null),
+    (isKr && !isEtfResolved && krCode) ? fetchKrBadDisclosure(krCode) : Promise.resolve({ hasBad: false })
   ]);
 
   const body = JSON.stringify({
@@ -1896,7 +1929,8 @@ async function handleStockRequest(url, env, headers) {
     leverageEtf,
     sessionTag,
     news,
-    stockNewsAi
+    stockNewsAi,
+    badDisclosure
   });
 
   await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } }));
