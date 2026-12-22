@@ -2024,17 +2024,25 @@ function renderFuturesBandCard() {
   }
   const c = getColors();
   const d = state.dark;
-  const pr = state.lastPrediction;
+  const pr = state.stockPhaseResult;
   const isIntra = Boolean(pr && pr.phase === 'intraday');
   const lastRow = sp.rows[sp.rows.length - 1];
   const liveOpen = isIntra && lastRow && Number.isFinite(Number(lastRow[3])) ? Number(lastRow[3]) : NaN;
+  const liveLow = isIntra && lastRow && Number.isFinite(Number(lastRow[5])) ? Number(lastRow[5]) : NaN;
   const snap = getCurrentAssetSnapshot();
   const kospiRows = (state.marketsData && Array.isArray(state.marketsData.KOSPI)) ? state.marketsData.KOSPI : [];
+  const futLive = (state.marketsData && state.marketsData.FUTURES) || {};
+  const liveK200Pct = Number.isFinite(Number(futLive.K200_pct))
+    ? Number(futLive.K200_pct)
+    : (state.liveIndices && state.liveIndices.KOSPI && Number.isFinite(Number(state.liveIndices.KOSPI.pct)) ? Number(state.liveIndices.KOSPI.pct) : NaN);
 
   const band = computeFuturesDayBand(sp.rows, kospiRows, {
     isIntraday: isIntra,
     livePrice: snap.price,
     liveOpen,
+    liveLow,
+    liveK200Pct,
+    kospiCandles: state.liveCandles && state.liveCandles.KOSPI,
     expectedGapPct: (pr && Number.isFinite(pr.expectedShiftPct)) ? pr.expectedShiftPct : 0,
     isInverse: Boolean(sp.isInverse),
     isLeverage: Boolean(sp.isLeverage),
@@ -2063,10 +2071,19 @@ function renderFuturesBandCard() {
   const sL = pctOf(band.sellLow), sH = pctOf(band.sellHigh);
   const curPos = pctOf(band.curPrice);
 
+  const buyZoneTitle = band.regime === 'halt'
+    ? '⚠ 보류 (2차 지지)'
+    : (band.regime === 'caution' ? '⚠ 보수 매수 존' : '★ 매수 존');
+  const buyZoneCol = band.regime === 'halt' ? c.muted : (band.regime === 'caution' ? (d ? '#FBBF24' : '#B45309') : c.up);
+  const regimePill = band.regimeLabel
+    ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md shrink-0" style="background-color:${band.regime === 'halt' ? c.down + '1F' : 'rgba(245,158,11,0.18)'}; color:${band.regime === 'halt' ? c.down : (d ? '#FBBF24' : '#B45309')};">${band.regimeLabel}${Number.isFinite(band.k200Pct) ? ` (${band.k200Pct >= 0 ? '+' : ''}${band.k200Pct}%)` : ''}</span>`
+    : '';
+
   box.innerHTML = `
     <div class="flex items-center justify-between gap-2 mb-2">
-      <div class="flex items-center gap-1.5 min-w-0">
+      <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
         <span class="text-xs font-black tracking-tight truncate">🎯 선물 연동 매수·매도 밴드</span>
+        ${regimePill}
       </div>
       <span class="text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 tabular" style="background-color:${gradeCol}1A; color:${gradeCol};">선물연동 ${band.linkGrade} · β ${band.beta} · r ${band.corr}</span>
     </div>
@@ -2076,8 +2093,8 @@ function renderFuturesBandCard() {
     </div>
     <div class="grid grid-cols-3 gap-1.5 text-center tabular mb-2.5">
       <div class="p-2.5 rounded-2xl" style="${tileStyle}">
-        <div class="text-[10px] font-bold opacity-65">★ 매수 존</div>
-        <div class="text-[11px] font-black mt-0.5 leading-tight" style="color:${c.up};">${fmtNum(band.buyLow, 0)}<br>~ ${fmtNum(band.buyHigh, 0)}원</div>
+        <div class="text-[10px] font-bold opacity-65">${buyZoneTitle}</div>
+        <div class="text-[11px] font-black mt-0.5 leading-tight" style="color:${buyZoneCol};">${fmtNum(band.buyLow, 0)}<br>~ ${fmtNum(band.buyHigh, 0)}원</div>
       </div>
       <div class="p-2.5 rounded-2xl" style="${tileStyle}">
         <div class="text-[10px] font-bold opacity-65">★ 매도 존 (+${band.expGainLow}~${band.expGainHigh}%)</div>
@@ -2209,8 +2226,8 @@ function renderScalpCard() {
       </div>`;
     })() : ''}
     ${(() => {
-      if (state.tab !== 'STOCK' || !state.stockData || !state.stockData.kiwoomFlow) return '';
-      const kf = state.stockData.kiwoomFlow;
+      if (state.tab !== 'STOCK' || !state.stockPayload || !state.stockPayload.kiwoomFlow) return '';
+      const kf = state.stockPayload.kiwoomFlow;
       const p = kf.program;
       const s = kf.short;
       if (!p && !s) return '';

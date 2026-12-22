@@ -1449,7 +1449,7 @@ function computeFuturesDayBand(stockRows, kospiRows, opts) {
   const refOpen = hasLiveOpen ? liveOpen : roundFn(prevClose * (1 + expGap / 100), 'nearest');
   const refLabel = hasLiveOpen ? '오늘 시가 기준' : '예상 시초가 기준';
 
-  // 3) 지수(선물) 15일 평균 장중 변동폭 + 전일 피봇 S1/R1
+  // 3) 지수(선물) 15일 평균 장중 변동폭 + 전일 피봇 S1/R1 (실제 코스피 일봉 OHLC 우선 사용, 미가용 시 15일 실제 일간 변동률 기반)
   const calcExcursion = (arr) => {
     const seg = arr.slice(-15);
     const downs = [];
@@ -1465,28 +1465,72 @@ function computeFuturesDayBand(stockRows, kospiRows, opts) {
     return { down: avg(downs, 0.9), up: avg(ups, 1.1) };
   };
 
-  const kExc = calcExcursion(kDone);
-  const sExc = calcExcursion(sDone);
-
-  let kS1Pct = kExc.down;
-  let kR1Pct = kExc.up;
-  if (kDone.length >= 2) {
-    const kr = kDone[kDone.length - 1];
-    const kc = Number(kr[1]), kh = Number(kr[4]), kl = Number(kr[5]);
-    if (kc > 0 && kh > 0 && kl > 0) {
-      const kp = (kh + kl + kc) / 3;
-      kS1Pct = Math.max(0.35, Math.abs(((2 * kp - kh) / kc - 1) * 100));
-      kR1Pct = Math.max(0.45, Math.abs(((2 * kp - kl) / kc - 1) * 100));
+  const calcCandleExcursion = (candles, fallbackRows) => {
+    const cArr = Array.isArray(candles) ? (isIntraday && candles.length > 5 ? candles.slice(0, -1) : candles.slice()) : [];
+    const downs = [];
+    const ups = [];
+    cArr.slice(-15).forEach(r => {
+      const op = Number(r[1]), hi = Number(r[2]), lo = Number(r[3]);
+      if (op > 0 && hi > 0 && lo > 0 && hi >= lo) {
+        downs.push(Math.max(0, ((op - lo) / op) * 100));
+        ups.push(Math.max(0, ((hi - op) / op) * 100));
+      }
+    });
+    if (downs.length >= 3) {
+      const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+      const lastC = cArr[cArr.length - 1];
+      let s1 = avg(downs), r1 = avg(ups);
+      if (lastC) {
+        const kh = Number(lastC[2]), kl = Number(lastC[3]), kc = Number(lastC[4]);
+        if (kc > 0 && kh > 0 && kl > 0) {
+          const kp = (kh + kl + kc) / 3;
+          s1 = Math.max(0.35, Math.abs(((2 * kp - kh) / kc - 1) * 100));
+          r1 = Math.max(0.45, Math.abs(((2 * kp - kl) / kc - 1) * 100));
+        }
+      }
+      return { down: avg(downs), up: avg(ups), s1, r1 };
     }
-  }
+    const rets = (fallbackRows || []).slice(-15).map(r => Math.abs(Number(r[2]))).filter(v => Number.isFinite(v));
+    const avgAbs = rets.length >= 3 ? (rets.reduce((a, b) => a + b, 0) / rets.length) : 1.0;
+    const estDown = Math.max(0.5, Math.min(2.4, avgAbs * 0.85));
+    const estUp = Math.max(0.6, Math.min(2.6, avgAbs * 1.0));
+    return { down: estDown, up: estUp, s1: estDown, r1: estUp };
+  };
+
+  const kExc = calcCandleExcursion(o.kospiCandles, kDone);
+  const sExc = calcExcursion(sDone);
+  const kS1Pct = kExc.s1;
+  const kR1Pct = kExc.r1;
 
   const futDownPct = Math.max(0.55, Math.min(3.2, (kExc.down * 0.6 + kS1Pct * 0.4) * effBeta));
   const futUpPct = Math.max(0.90, Math.min(4.2, (kExc.up * 0.6 + kR1Pct * 0.4) * effBeta));
 
   // 상관계수에 비례해 선물 환산 비중 조절
   const wFut = absCorr >= 0.60 ? 0.65 : (absCorr >= 0.40 ? 0.45 : 0.20);
-  const dipPct = Math.max(0.45, Math.min(2.8, wFut * futDownPct + (1 - wFut) * sExc.down * 0.78));
-  const rallyPct = Math.max(0.95, Math.min(3.8, wFut * futUpPct + (1 - wFut) * sExc.up * 0.85));
+  const dipBase = Math.max(0.45, Math.min(2.8, wFut * futDownPct + (1 - wFut) * sExc.down * 0.78));
+  const rallyBase = Math.max(0.95, Math.min(3.8, wFut * futUpPct + (1 - wFut) * sExc.up * 0.85));
+
+  // 3-2) 하락장 방어형 선물밴드 v2: 실시간 선물 등락률 기반 자동 보수 하향 / 매수 보류
+  const rawK200 = Number(o.liveK200Pct);
+  const hasK200 = Number.isFinite(rawK200);
+  const effK200 = hasK200 ? (isInverse ? -rawK200 : rawK200) : 0;
+  let regime = 'normal';
+  let regimeLabel = '';
+  let dipPct = dipBase;
+  let rallyPct = rallyBase;
+  if (hasK200 && effK200 <= -1.0) {
+    regime = 'halt';
+    regimeLabel = '🛑 하락장 매수 보류';
+    const futShift = Math.min(2.2, Math.abs(effK200) * effBeta * wFut * 0.65);
+    dipPct = Math.max(0.45, Math.min(5.0, dipBase * 1.70 + futShift));
+    rallyPct = Math.max(0.75, Math.min(3.8, rallyBase * 0.75));
+  } else if (hasK200 && effK200 <= -0.5) {
+    regime = 'caution';
+    regimeLabel = '⚠ 약세 보수 하향';
+    const futShift = Math.min(1.4, Math.abs(effK200) * effBeta * wFut * 0.50);
+    dipPct = Math.max(0.45, Math.min(4.2, dipBase * 1.35 + futShift));
+    rallyPct = Math.max(0.80, Math.min(3.8, rallyBase * 0.80));
+  }
 
   // 4) KRX 호가 단위 맞춤 매수 존 / 매도 존 / 손절선 산출
   let buyHigh = roundFn(refOpen * (1 - (dipPct * 0.50) / 100), 'nearest');
@@ -1504,18 +1548,16 @@ function computeFuturesDayBand(stockRows, kospiRows, opts) {
   const expGainLow = buyMid > 0 ? Number((((sellLow / buyMid) - 1) * 100).toFixed(2)) : 0;
   const expGainHigh = buyMid > 0 ? Number((((sellHigh / buyMid) - 1) * 100).toFixed(2)) : 0;
 
-  // 5) 현재가 위치 상태 판정 (색약 친화 기호 + 텍스트)
+  // 5) 현재가 위치 상태 판정 (색약 친화 기호 + 텍스트 + 하락장 방어 모드)
   const curP = Number.isFinite(livePrice) && livePrice > 0 ? livePrice : prevClose;
-  let statusText = '● 밴드 대기 구간';
-  let statusTone = 'flat';
+  const liveLow = Number(o.liveLow);
+  const reboundPct = (Number.isFinite(liveLow) && liveLow > 0) ? ((curP / liveLow) - 1) * 100 : 0;
+  let statusText = regime === 'halt'
+    ? '🛑 [하락장 매수 보류] 선물 급락 중 · 반등 확인 전 관망'
+    : (regime === 'caution' ? '⚠ [약세 보수 모드] 깊은 지지선·반등 확인 대기' : '● 밴드 대기 구간');
+  let statusTone = regime === 'halt' ? 'down' : 'flat';
   if (curP <= stopPrice) {
     statusText = '▼ [손절선 이탈 주의] 마디 붕괴';
-    statusTone = 'down';
-  } else if (curP >= buyLow && curP <= buyHigh) {
-    statusText = '★ [매수 존 도달] 분할 진입 구간';
-    statusTone = 'up';
-  } else if (curP < buyLow) {
-    statusText = '▼ [매수 존 하단 이탈] 지지 확인 후 대응';
     statusTone = 'down';
   } else if (curP >= sellLow && curP <= sellHigh) {
     statusText = '★ [매도 존 도달] 분할 익절 구간';
@@ -1523,12 +1565,29 @@ function computeFuturesDayBand(stockRows, kospiRows, opts) {
   } else if (curP > sellHigh) {
     statusText = '▲ [매도 존 돌파] 추세 트레일링 구간';
     statusTone = 'up';
+  } else if (regime === 'halt') {
+    statusText = '🛑 [하락장 매수 보류] 선물 급락 중 · 반등 확인 전 관망';
+    statusTone = 'down';
+  } else if (curP >= buyLow && curP <= buyHigh) {
+    if (regime === 'caution' && reboundPct < 0.35) {
+      statusText = '⚠ [약세 보수 매수 존] 저점 지지·반등 확인 후 분할 진입';
+      statusTone = 'flat';
+    } else {
+      statusText = regime === 'caution' ? '★ [보수 매수 존 반등 확인] 분할 진입 구간' : '★ [매수 존 도달] 분할 진입 구간';
+      statusTone = 'up';
+    }
+  } else if (curP < buyLow) {
+    statusText = '▼ [매수 존 하단 이탈] 지지 확인 후 대응';
+    statusTone = 'down';
   }
 
   return {
     corr: Number(absCorr.toFixed(2)),
     beta: Number((isInverse ? -effBeta : effBeta).toFixed(2)),
     linkGrade,
+    regime,
+    regimeLabel,
+    k200Pct: hasK200 ? Number(rawK200.toFixed(2)) : null,
     sampleDays: xs.length,
     refOpen,
     refLabel,

@@ -1486,36 +1486,6 @@ async function handleStockRequest(url, env, headers) {
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
-  // 오라클 고속 스캔(60~100종목 + 키움 프로그램 순매수) 우선 시도 -> 실패 시 기존 15종목 스캔으로 자동 폴백
-  if (env.ORACLE_RELAY_URL) {
-    const oCtrl = new AbortController();
-    const oTimer = setTimeout(() => oCtrl.abort(), 8500);
-    try {
-      const oBase = String(env.ORACLE_RELAY_URL).replace(/\/+$/, '');
-      const oHdrs = {};
-      if (env.ORACLE_RELAY_SECRET) oHdrs['X-Relay-Secret'] = env.ORACLE_RELAY_SECRET;
-      const oResp = await fetch(`${oBase}/fast-scan?favs=${encodeURIComponent(favNames.join(','))}`, {
-        headers: oHdrs,
-        signal: oCtrl.signal
-      });
-      if (oResp.ok) {
-        const oJson = await oResp.json();
-        if (oJson && oJson.ok && Array.isArray(oJson.topPicks) && oJson.topPicks.length) {
-          const oBody = JSON.stringify({
-            updatedKst: oJson.updatedKst || getKstNow().stamp,
-            modeLabel: oJson.modeLabel || '오라클 고속 초입 스캔',
-            scannedCount: oJson.scannedCount || 0,
-            topPicks: oJson.topPicks.slice(0, 5)
-          });
-          await cache.put(cKey, new Response(oBody, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=30' } }));
-          return new Response(oBody, { status: 200, headers });
-        }
-      }
-    } catch (_) {} finally {
-      clearTimeout(oTimer);
-    }
-  }
-
   let mainData = await fetchYahooDaily(target.sym, '2y');
   if (!mainData && target.altSym) {
     mainData = await fetchYahooDaily(target.altSym, '2y');
@@ -1930,7 +1900,7 @@ async function handleWidgetRequest(env, headers) {
 }
 
 async function handleTickRequest(url, env, headers) {
-  const target = (url.searchParams.get('target') || 'KOSPI').trim().toUpperCase();
+  const target = (url.searchParams.get('target') || url.searchParams.get('sym') || 'KOSPI').trim().toUpperCase();
   const kst = getKstNow();
   const isKrIdx = target === 'KOSPI' || target === 'KOSDAQ';
   const isKrCode = /^\d{6}$/.test(target);
@@ -1948,8 +1918,11 @@ async function handleTickRequest(url, env, headers) {
       return new Response(JSON.stringify({
         target,
         close: q.close,
+        price: q.close,
         pct: q.pct,
         open: q.open || null,
+        high: q.high || null,
+        low: q.low || null,
         updatedKst: kst.stamp
       }), { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
     } catch (e) {
@@ -1960,7 +1933,7 @@ async function handleTickRequest(url, env, headers) {
   // US index or US stock (4-second edge cache to protect Yahoo rate limit)
   const sym = target === 'NASDAQ' ? '^IXIC' : target;
   const cache = caches.default;
-  const cKey = new Request(`https://kis-tick-cache.internal/v1111/${encodeURIComponent(sym)}`);
+  const cKey = new Request(`https://kis-tick-cache.internal/v1124/${encodeURIComponent(sym)}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
@@ -1970,11 +1943,15 @@ async function handleTickRequest(url, env, headers) {
   ]);
   if (!yq && !usExt) return new Response(JSON.stringify({ error: 'Yahoo 시세 없음' }), { status: 502, headers });
   const useExt = usExt && usExt.isExtended;
+  const px = useExt ? usExt.price : yq.price;
   const body = JSON.stringify({
     target,
-    close: useExt ? usExt.price : yq.price,
+    close: px,
+    price: px,
     pct: useExt ? usExt.pct : yq.pct,
     open: yq ? (yq.open || null) : null,
+    high: yq ? (yq.high || null) : null,
+    low: yq ? (yq.low || null) : null,
     updatedKst: kst.stamp
   });
   await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=4' } }));
@@ -2459,6 +2436,16 @@ async function fetchDailyPicksKr() {
     const data = await resp.json();
     const out = [];
     const seen = new Set();
+    const directPicks = Array.isArray(data && data.picks) ? data.picks : [];
+    for (const it of directPicks) {
+      const code = String(it.code || it.ticker || '').replace(/\D/g, '').slice(0, 6);
+      const name = String(it.name || '').trim();
+      const cLabel = String(it.concept || it.pickConcept || '18시추천').trim();
+      if (code.length === 6 && !seen.has(code)) {
+        seen.add(code);
+        out.push({ code, name: name || code, pickConcept: cLabel });
+      }
+    }
     const groups = Array.isArray(data && data.concepts) ? data.concepts : [];
     for (const g of groups) {
       const cLabel = g.name || g.label || g.title || '18시추천';
