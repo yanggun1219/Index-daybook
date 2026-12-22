@@ -2389,11 +2389,17 @@ function renderDrawer() {
     const items = (state.tab === 'STOCK' && state.stockPayload && Array.isArray(state.stockPayload.news) && state.stockPayload.news.length)
       ? state.stockPayload.news
       : ((state.marketsData.NEWS && Array.isArray(state.marketsData.NEWS.items)) ? state.marketsData.NEWS.items : []);
-    const sent = state.marketsData.NEWS && Number.isFinite(state.marketsData.NEWS.sentiment) ? state.marketsData.NEWS.sentiment : 0;
+    const newsObj = state.marketsData.NEWS || {};
+    const sent = Number.isFinite(newsObj.sentiment) ? newsObj.sentiment : 0;
+    const isAiSent = newsObj.sentimentSource === 'ai';
+    const sentReason = String(newsObj.sentimentReason || '').trim();
     const sCol = sent > 5 ? c.up : sent < -5 ? c.down : c.muted;
-    let html = `<div class="p-3 rounded-2xl flex items-center justify-between" style="${tileStyle}">
-      <span class="font-bold opacity-75">실시간 증시 뉴스 투심</span>
-      <span class="font-black tabular" style="color:${sCol}">${sent > 0 ? '+' : ''}${sent}점</span>
+    let html = `<div class="p-3 rounded-2xl space-y-1" style="${tileStyle}">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold opacity-75 flex items-center gap-1.5">실시간 증시 뉴스 투심${isAiSent ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-md" style="background:${state.dark ? 'rgba(99,102,241,0.22)' : '#EEF2FF'}; color:${state.dark ? '#A5B4FC' : '#4338CA'};">✨ AI</span>` : ''}</span>
+        <span class="font-black tabular" style="color:${sCol}">${sent > 0 ? '+' : ''}${sent}점</span>
+      </div>
+      ${sentReason ? `<div class="text-[10.5px] font-semibold opacity-70 leading-snug break-keep">${sentReason}</div>` : ''}
     </div>`;
     if (!items.length) {
       html += `<div class="p-4 rounded-2xl text-center opacity-65" style="${tileStyle}">상단 ↻ 새로고침을 누르면 국내 증시 최신 속보를 불러옵니다.</div>`;

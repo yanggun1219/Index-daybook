@@ -632,7 +632,96 @@ async function fetchRssPool(source, url, isGoogleNews = false) {
   return out;
 }
 
-async function fetchLiveNews(kst) {
+async function scoreNewsWithAi(items, env) {
+  if (!env || !env.GEMINI_API_KEY || !Array.isArray(items) || !items.length) return null;
+  const now = Date.now();
+  const fp = items.slice(0, 5).map(x => String(x.title || '').slice(0, 18)).join('|');
+  const kvKey = 'ai_news_sentiment_v1';
+
+  // 1) KV 스마트 캐시: 기본 20분 유지, 단 상위 헤드라인이 바뀌면 최소 5분 경과 후 즉시 재채점
+  if (env.KIS_TOKEN_KV) {
+    try {
+      const raw = await env.KIS_TOKEN_KV.get(kvKey);
+      if (raw) {
+        const c = JSON.parse(raw);
+        if (c && Number.isFinite(c.score) && Number.isFinite(c.ts)) {
+          const ageMs = now - c.ts;
+          if (ageMs < 20 * 60 * 1000 && (c.fp === fp || ageMs < 5 * 60 * 1000)) {
+            return { score: c.score, reason: c.reason || '', model: c.model || '', cached: true };
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const lines = items.slice(0, 12).map((it, i) => {
+    const sum = it.summary ? ` — ${String(it.summary).slice(0, 90)}` : '';
+    return `${i + 1}. ${it.title}${sum}`;
+  }).join('\n');
+
+  const prompt = [
+    '당신은 한국(코스피·코스닥)과 미국(나스닥) 증시 뉴스 심리 채점기입니다.',
+    '아래 최신 증시 속보를 종합해 단기 지수 방향성에 미치는 영향력을 -100(극단적 악재/패닉) ~ 0(중립/혼재) ~ +100(강한 호재/랠리) 정수로 채점하세요.',
+    '채점 규칙:',
+    '1) 한국 증시(특히 삼성전자·SK하이닉스 등 반도체·수출주)와 미국 빅테크·매크로에 직결되는 대형 이슈(트럼프/미 의회 대중 반도체 수출 규제·관세, 연준 금리, 환율, AI/반도체 실적, 외국인 수급)에 가장 높은 가중치를 두세요.',
+    '2) 지수 영향이 미미한 소형 개별주·홍보성·단순 시황 중계 기사는 비중을 낮추세요.',
+    '3) 반전 문맥을 정확히 구분하세요. 예: "관세 우려 완화"는 플러스(+), "반등 기대 무산"은 마이너스(-).',
+    '4) 반드시 아래 JSON 형식으로만 답하세요: {"score": 정수, "reason": "핵심 근거 1줄(38자 이내 한국어)"}',
+    '',
+    '[최신 증시 속보]',
+    lines
+  ].join('\n');
+
+  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+  for (const model of models) {
+    try {
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 160,
+            responseMimeType: 'application/json'
+          }
+        }),
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 404 || res.status >= 500) continue;
+        break;
+      }
+      const json = await res.json().catch(() => ({}));
+      const rawTxt = (json?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+      const cleaned = rawTxt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      const rawScore = Number(parsed && parsed.score);
+      if (!Number.isFinite(rawScore)) continue;
+      const score = Math.max(-100, Math.min(100, Math.round(rawScore)));
+      const reason = String((parsed && parsed.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (env.KIS_TOKEN_KV) {
+        try {
+          await env.KIS_TOKEN_KV.put(kvKey, JSON.stringify({ ts: now, fp, score, reason, model }), { expirationTtl: 3600 });
+        } catch (_) {}
+      }
+      return { score, reason, model, cached: false };
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
+}
+
+function matchSentimentWord(text, w) {
+  if (/^[a-z]+$/.test(w)) {
+    return new RegExp(`\\b${w}\\b`, 'i').test(text);
+  }
+  return text.includes(w);
+}
+
+async function fetchLiveNews(kst, env) {
   const [sed, nws, fnn, yna, hk, mk, ed, cho, her, mt, prm, gnKr, gnUs] = await Promise.all([
     fetchRssPool('서울경제', 'https://www.sedaily.com/rss/newsall'),
     fetchRssPool('뉴시스', 'https://www.newsis.com/RSS/economy.xml'),
@@ -699,19 +788,25 @@ async function fetchLiveNews(kst) {
     };
   });
 
-  // 투심 점수는 가장 최신 8건 기준으로 산출
+  // 키워드 기반 기본 점수 (AI 실패 시 자동 폴백 + 비교용)
   let pos = 0;
   let neg = 0;
   for (const it of items.slice(0, 8)) {
     const text = `${it.title} ${it.summary || ''}`.toLowerCase();
-    for (const w of POS_WORDS) if (text.includes(w)) pos++;
-    for (const w of NEG_WORDS) if (text.includes(w)) neg++;
+    for (const w of POS_WORDS) if (matchSentimentWord(text, w)) pos++;
+    for (const w of NEG_WORDS) if (matchSentimentWord(text, w)) neg++;
   }
   const total = pos + neg;
-  const sentiment = total ? Math.round(((pos - neg) / total) * 100) : 0;
+  const keywordSentiment = total ? Math.round(((pos - neg) / total) * 100) : 0;
+
+  const ai = await scoreNewsWithAi(items, env);
+  const sentiment = ai ? ai.score : keywordSentiment;
   return {
     updatedKst: kst.stamp,
     sentiment,
+    sentimentSource: ai ? 'ai' : 'keyword',
+    sentimentReason: ai ? ai.reason : '',
+    keywordSentiment,
     items
   };
 }
@@ -1958,15 +2053,15 @@ async function handleTickRequest(url, env, headers) {
   return new Response(body, { status: 200, headers });
 }
 
-async function fetchSlowLiveBundle(kst, weekendMode) {
+async function fetchSlowLiveBundle(kst, weekendMode, env) {
   const cache = caches.default;
-  const cKey = new Request('https://kis-slow-bundle.internal/v1111/slow');
+  const cKey = new Request('https://kis-slow-bundle.internal/v11241/slow');
   const hit = await cache.match(cKey);
   if (hit) {
     try { return await hit.json(); } catch (_) {}
   }
   const [news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg] = await Promise.all([
-    fetchLiveNews(kst),
+    fetchLiveNews(kst, env),
     fetchYahooQuoteWithSeries('^KS11'),
     fetchYahooQuoteWithSeries('^KQ11'),
     fetchYahooQuoteWithSeries('^IXIC'),
@@ -2968,7 +3063,7 @@ export default {
       fetchYahooQuoteWithSeries('GC=F'),
       fetchYahooQuoteWithSeries('KRW=X'),
       fetchBtcPerp(),
-      fetchSlowLiveBundle(kst, weekendMode),
+      fetchSlowLiveBundle(kst, weekendMode, env),
       weekendMode ? fetchTradFiPerpQuote([{ hl: 'CL', bin: 'CLUSDT' }]) : Promise.resolve(null),
       weekendMode ? fetchTradFiPerpQuote([{ hl: 'GOLD', okx: 'XAU-USDT-SWAP', bin: 'XAUUSDT' }]) : Promise.resolve(null),
       fetchYahooQuoteWithSeries('EWY')
