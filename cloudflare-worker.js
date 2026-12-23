@@ -1361,6 +1361,56 @@ async function fetchKisStockPrice(token, env, code) {
   return null;
 }
 
+async function fetchKisStrengthOrderbook(token, env, code) {
+  if (!token || !code || !/^\d{6}$/.test(code)) return null;
+  const baseHdrs = {
+    'Content-Type': 'application/json; charset=UTF-8',
+    authorization: `Bearer ${token}`,
+    appkey: env.KIS_APP_KEY,
+    appsecret: env.KIS_APP_SECRET,
+    custtype: 'P'
+  };
+  let strength = null;
+  let totalAsk = 0;
+  let totalBid = 0;
+  let bidRatio = null;
+  await Promise.all([
+    (async () => {
+      try {
+        const res = await fetch(`${KIS_BASE}/uapi/domestic-stock/v1/quotations/inquire-ccnl?FID_COND_MRKT_DIV_CODE=J&FID_INPUT_ISCD=${code}`, {
+          headers: { ...baseHdrs, tr_id: 'FHKST01010300' },
+          signal: AbortSignal.timeout(2200)
+        });
+        if (!res.ok) return;
+        const j = await res.json();
+        const row = Array.isArray(j && j.output) ? j.output[0] : null;
+        const v = Number(row && row.tday_rltv);
+        if (j && j.rt_cd === '0' && Number.isFinite(v) && v > 0) strength = Number(v.toFixed(1));
+      } catch (_) {}
+    })(),
+    (async () => {
+      try {
+        const res = await fetch(`${KIS_BASE}/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn?FID_COND_MRKT_DIV_CODE=J&FID_INPUT_ISCD=${code}`, {
+          headers: { ...baseHdrs, tr_id: 'FHKST01010200' },
+          signal: AbortSignal.timeout(2200)
+        });
+        if (!res.ok) return;
+        const j = await res.json();
+        const o1 = j && j.output1 ? j.output1 : null;
+        if (j && j.rt_cd === '0' && o1) {
+          const ask = Number(o1.total_askp_rsqn) || 0;
+          const bid = Number(o1.total_bidp_rsqn) || 0;
+          totalAsk = Math.round(ask);
+          totalBid = Math.round(bid);
+          if (ask + bid > 0) bidRatio = Number(((bid / (ask + bid)) * 100).toFixed(1));
+        }
+      } catch (_) {}
+    })()
+  ]);
+  if (strength === null && bidRatio === null) return null;
+  return { strength, bidRatio, totalBid, totalAsk };
+}
+
 async function fetchKisMarketInvestor(token, env, upjongCode, mktStr, ymd) {
   const parseRow = (row) => {
     if (!row) return null;
@@ -1688,7 +1738,7 @@ async function handleStockRequest(url, env, headers) {
   const sectorKey = SECTOR_PROFILES[reqSector] ? reqSector : (SECTOR_PROFILES[inferred0.sector] ? inferred0.sector : 'general');
   const profile = SECTOR_PROFILES[sectorKey];
   const cache = caches.default;
-  const cKey = new Request(`https://kis-stock-cache.internal/v11260/${encodeURIComponent(target.sym)}/${sectorKey}`);
+  const cKey = new Request(`https://kis-stock-cache.internal/v11262/${encodeURIComponent(target.sym)}/${sectorKey}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
@@ -1734,15 +1784,16 @@ async function handleStockRequest(url, env, headers) {
     if (isKr && isKrLiveHours && krCode && env.KIS_APP_KEY && env.KIS_APP_SECRET) {
       try {
         const token = await getKisToken(env);
-        const [priceObj, invObj, levPriceObj] = await Promise.all([
+        const [priceObj, invObj, levPriceObj, obFlow] = await Promise.all([
           fetchKisStockPrice(token, env, krCode),
           isKrRegHours ? fetchKisStockInvestor(token, env, krCode) : Promise.resolve(null),
-          levMeta ? fetchKisStockPrice(token, env, levMeta.code) : Promise.resolve(null)
+          levMeta ? fetchKisStockPrice(token, env, levMeta.code) : Promise.resolve(null),
+          (isKrRegHours && !inferred.isEtf && !inferred.isInverse && !inferred.isLeverage) ? fetchKisStrengthOrderbook(token, env, krCode) : Promise.resolve(null)
         ]);
-        return { priceObj, invObj, levPriceObj };
+        return { priceObj, invObj, levPriceObj, obFlow };
       } catch (_) {}
     }
-    return { priceObj: null, invObj: null, levPriceObj: null };
+    return { priceObj: null, invObj: null, levPriceObj: null, obFlow: null };
   })();
 
   // 종목 전용 뉴스: 국내는 네이버 증권 종목 API, 미국은 Yahoo Finance 뉴스 API 우선 (+ 구글뉴스 보조)
@@ -1926,6 +1977,7 @@ async function handleStockRequest(url, env, headers) {
     perp: effectivePerp,
     investor: stockInvestor,
     kiwoomFlow,
+    orderbookFlow: kisLive ? (kisLive.obFlow || null) : null,
     leverageEtf,
     sessionTag,
     news,

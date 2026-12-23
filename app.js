@@ -831,7 +831,26 @@ function renderContextPanel() {
           <div class="text-xs font-black tabular mt-1">${thirdVal}</div>
           <div class="text-[9.5px] font-bold opacity-55 mt-0.5">${thirdSub}</div>
         </div>
-      </div>` + (sp.leverageEtf ? (() => {
+      </div>` + (sp.orderbookFlow && (Number.isFinite(sp.orderbookFlow.strength) || Number.isFinite(sp.orderbookFlow.bidRatio)) ? (() => {
+        const ob = sp.orderbookFlow;
+        const stV = Number.isFinite(ob.strength) ? ob.strength : null;
+        const brV = Number.isFinite(ob.bidRatio) ? ob.bidRatio : null;
+        const stCol = stV === null ? c.muted : (stV >= 115 ? c.up : stV < 92 ? c.down : c.text);
+        const stTag = stV === null ? '집계 대기' : (stV >= 115 ? `⚡ ${stV.toFixed(0)}% (강세)` : stV < 92 ? `⚠ ${stV.toFixed(0)}% (약세)` : `${stV.toFixed(0)}%`);
+        const brCol = brV === null ? c.muted : (brV >= 55 ? c.up : brV <= 40 ? c.down : c.text);
+        const volSub = (ob.totalBid > 0 || ob.totalAsk > 0) ? `매수 ${fmtNum(ob.totalBid, 0)} / 매도 ${fmtNum(ob.totalAsk, 0)}` : '총 호가잔량';
+        return `<div class="mt-2 p-2.5 rounded-2xl flex items-center justify-between gap-2 text-[11px] tabular" style="${tileStyle}">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold opacity-70">체결강도</span>
+            <span class="font-black" style="color:${stCol}">${stTag}</span>
+          </div>
+          <div class="text-right">
+            <span class="font-bold opacity-70">매수호가 </span>
+            <span class="font-black" style="color:${brCol}">${brV !== null ? brV.toFixed(0) + '%' : '-'}</span>
+            <span class="text-[9.5px] font-semibold opacity-55 ml-1 hidden sm:inline">(${volSub})</span>
+          </div>
+        </div>`;
+      })() : '') + (sp.leverageEtf ? (() => {
         const le = sp.leverageEtf;
         const lCol = le.pct >= 0 ? c.up : c.down;
         const dCol = Math.abs(le.disparityPct) >= 0.8 ? (le.disparityPct > 0 ? c.up : c.down) : c.muted;
