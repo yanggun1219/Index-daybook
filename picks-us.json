@@ -1,9 +1,9 @@
 {
-  "scan_date": "2026-12-22",
-  "updated_kst": "2026-12-22 07:17 KST",
-  "universe_count": 162,
-  "candidate_count": 162,
-  "qualified_count": 76,
+  "scan_date": "2026-12-23",
+  "updated_kst": "2026-12-23 10:44 KST",
+  "universe_count": 163,
+  "candidate_count": 163,
+  "qualified_count": 62,
   "picks": [
     {
       "code": "ASTS",
@@ -15,13 +15,13 @@
       "score": 89,
       "price": 32.83,
       "pct": 16.75,
-      "tr_mil": 1791,
-      "vol_ratio": 3.47,
+      "tr_mil": 1799,
+      "vol_ratio": 3.48,
       "short_pct": 0.0,
       "short_ratio": 0.0,
       "entry_price": 32.83,
-      "target_price": 35.7,
-      "target_pct": 8.7,
+      "target_price": 35.59,
+      "target_pct": 8.4,
       "stop_price": 31.3,
       "stop_pct": -4.7,
       "reasons": [
@@ -31,27 +31,27 @@
       ]
     },
     {
-      "code": "XE",
-      "name": "X-Energy",
+      "code": "ONDS",
+      "name": "Ondas Inc",
       "market": "US",
       "currency": "USD",
       "sector": "미국 테마주",
       "concept": "숏스퀴즈 초입",
-      "score": 88,
-      "price": 10.39,
-      "pct": 9.25,
-      "tr_mil": 257,
-      "vol_ratio": 2.93,
+      "score": 83,
+      "price": 5.15,
+      "pct": 10.04,
+      "tr_mil": 353,
+      "vol_ratio": 1.83,
       "short_pct": 0.0,
       "short_ratio": 0.0,
-      "entry_price": 10.39,
-      "target_price": 11.3,
-      "target_pct": 8.8,
-      "stop_price": 9.84,
-      "stop_pct": -5.3,
+      "entry_price": 5.15,
+      "target_price": 5.58,
+      "target_pct": 8.3,
+      "stop_price": 4.97,
+      "stop_pct": -3.5,
       "reasons": [
-        "60일 고점 대비 -36.7% 낙폭 과대 구간에서 반전 시도",
-        "거래량 평소 대비 2.9배 · 일간 +9.3% (5일 +21.2%) 반등",
+        "60일 고점 대비 -34.9% 낙폭 과대 구간에서 반전 시도",
+        "거래량 평소 대비 1.8배 · 일간 +10.0% (5일 +38.4%) 반등",
         "5일 이동평균선 회복으로 숏 포지션 손절·환매수 자극"
       ]
     },
@@ -65,18 +65,18 @@
       "score": 80,
       "price": 398.0,
       "pct": 6.18,
-      "tr_mil": 1770,
+      "tr_mil": 1780,
       "vol_ratio": 0.72,
       "short_pct": 0.0,
       "short_ratio": 0.0,
       "entry_price": 398.0,
-      "target_price": 432.82,
-      "target_pct": 8.7,
-      "stop_price": 376.11,
-      "stop_pct": -5.5,
+      "target_price": 429.53,
+      "target_pct": 7.9,
+      "stop_price": 378.39,
+      "stop_pct": -4.9,
       "reasons": [
         "20일 수익률 +44.7% · 완벽한 정배열(현재가>5일>20일>60일)",
-        "거래대금 $1,770M으로 시장 내 상대 강도 상위권",
+        "거래대금 $1,780M으로 시장 내 상대 강도 상위권",
         "주도 추세가 살아 있어 1~3일 눌림·돌파 대응 유리"
       ]
     },
@@ -90,18 +90,18 @@
       "score": 74,
       "price": 399.79,
       "pct": 2.24,
-      "tr_mil": 11065,
-      "vol_ratio": 0.73,
+      "tr_mil": 11590,
+      "vol_ratio": 0.76,
       "short_pct": 0.0,
       "short_ratio": 0.0,
       "entry_price": 399.79,
-      "target_price": 422.48,
-      "target_pct": 5.7,
-      "stop_price": 384.0,
-      "stop_pct": -3.9,
+      "target_price": 420.98,
+      "target_pct": 5.3,
+      "stop_price": 383.98,
+      "stop_pct": -4.0,
       "reasons": [
         "최근 거래량 2.9배 급증에도 주가 +0.5%로 매물 흡수",
-        "거래대금 $11,065M 대량 손바뀜 후 가격 안정",
+        "거래대금 $11,590M 대량 손바뀜 후 가격 안정",
         "60일 고점 대비 -0.8%로 추격 부담 적은 구간"
       ]
     },
@@ -115,23 +115,63 @@
       "score": 74,
       "price": 245.66,
       "pct": 2.04,
-      "tr_mil": 2068,
+      "tr_mil": 2072,
       "vol_ratio": 0.77,
       "short_pct": 0.0,
       "short_ratio": 0.0,
       "entry_price": 245.66,
-      "target_price": 267.16,
-      "target_pct": 8.8,
-      "stop_price": 232.15,
-      "stop_pct": -5.5,
+      "target_price": 265.12,
+      "target_pct": 7.9,
+      "stop_price": 233.56,
+      "stop_pct": -4.9,
       "reasons": [
         "20일 수익률 +26.0% · 완벽한 정배열(현재가>5일>20일>60일)",
-        "거래대금 $2,068M으로 시장 내 상대 강도 상위권",
+        "거래대금 $2,072M으로 시장 내 상대 강도 상위권",
         "주도 추세가 살아 있어 1~3일 눌림·돌파 대응 유리"
       ]
     }
   ],
   "history": [
+    {
+      "date": "2026-12-22",
+      "name": "AST스페이스모바일",
+      "code": "ASTS",
+      "concept": "숏스퀴즈 초입",
+      "sector": "EV·로봇·우주",
+      "entry": 32.83,
+      "close": 32.83,
+      "ret_pct": 0.0
+    },
+    {
+      "date": "2026-12-22",
+      "name": "클라우드플레어",
+      "code": "NET",
+      "concept": "상대 강도 주도",
+      "sector": "빅테크·SW",
+      "entry": 398.0,
+      "close": 398.0,
+      "ret_pct": 0.0
+    },
+    {
+      "date": "2026-12-22",
+      "name": "브로드컴",
+      "code": "AVGO",
+      "concept": "조용한 매집",
+      "sector": "반도체·AI",
+      "entry": 399.79,
+      "close": 399.79,
+      "ret_pct": 0.0
+    },
+    {
+      "date": "2026-12-22",
+      "name": "모더나",
+      "code": "MRNA",
+      "concept": "상대 강도 주도",
+      "sector": "바이오·헬스",
+      "entry": 245.66,
+      "close": 245.66,
+      "ret_pct": 0.0
+    },
     {
       "date": "2026-12-19",
       "name": "컨스텔레이션에너지",
@@ -341,46 +381,6 @@
       "entry": 40.39,
       "close": 38.15,
       "ret_pct": -5.55
-    },
-    {
-      "date": "2026-12-11",
-      "name": "Skydance Corporation",
-      "code": "SKYD",
-      "concept": "숏스퀴즈 초입",
-      "sector": "미국 테마주",
-      "entry": 6.93,
-      "close": 7.06,
-      "ret_pct": 1.88
-    },
-    {
-      "date": "2026-12-11",
-      "name": "샤오펑",
-      "code": "XPEV",
-      "concept": "숏스퀴즈 초입",
-      "sector": "EV·로봇·우주",
-      "entry": 8.54,
-      "close": 8.91,
-      "ret_pct": 4.33
-    },
-    {
-      "date": "2026-12-11",
-      "name": "AMC",
-      "code": "AMC",
-      "concept": "상대 강도 주도",
-      "sector": "소비재·유통",
-      "entry": 3.78,
-      "close": 3.68,
-      "ret_pct": -2.65
-    },
-    {
-      "date": "2026-12-10",
-      "name": "바이킹테라퓨틱스",
-      "code": "VKTX",
-      "concept": "숏스퀴즈 초입",
-      "sector": "바이오·헬스",
-      "entry": 34.95,
-      "close": 40.39,
-      "ret_pct": 15.57
     }
   ]
 }
