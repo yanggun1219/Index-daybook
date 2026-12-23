@@ -288,6 +288,11 @@ def score_us_candidate(det, market_regime: str = "neutral"):
     if cur < 3.0 or prev <= 0:
         return None
     day_pct = ((cur / prev) - 1.0) * 100.0
+    # 공통 품질 필터: 장중 급등 후 종가가 일중 레인지 하위 55% 미만으로 밀린 긴 윗꼬리 차단
+    day_range = highs[-1] - lows[-1]
+    close_pos = ((cur - lows[-1]) / day_range) if day_range > 0 else 0.70
+    if day_pct >= 1.8 and close_pos < 0.55:
+        return None
     avg_vol20 = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else sum(vols[:-1]) / max(1, len(vols) - 1)
     eff_vol = vols[-1] if (avg_vol20 <= 0 or vols[-1] >= avg_vol20 * 0.45) else max(vols[-1], vols[-2])
     tr_mil = (cur * eff_vol) / 1e6
@@ -529,6 +534,51 @@ def evaluate_previous(prev_data, price_map):
     return history
 
 
+def filter_us_candidates_risk(scored_list: list[dict], check_limit: int = 10) -> list[dict]:
+    """상위 미국 추천 후보의 AI 종목 악재 필터링 (치명적 악재 제외, 중급 악재 감점)"""
+    ordered = sorted(scored_list, key=lambda x: x["score"], reverse=True)
+    head = ordered[:check_limit]
+    tail = ordered[check_limit:]
+
+    def _audit(item):
+        sym = item["code"]
+        try:
+            req = urllib.request.Request(
+                f"https://index-daybook-live.yanggun1219.workers.dev/stock?q={urllib.parse.quote(sym)}",
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            with urllib.request.urlopen(req, timeout=15.0) as r:
+                d = json.loads(r.read().decode("utf-8", errors="replace"))
+            ai = d.get("stockNewsAi") if isinstance(d, dict) else None
+            if isinstance(ai, dict) and ai.get("score") is not None:
+                sc_ai = float(ai.get("score") or 0)
+                if sc_ai <= -75.0:
+                    print(f"      [FILTER] Excluded US {sym} severe AI news ({sc_ai:.0f}): {ai.get('reason', '')}")
+                    return None
+                if sc_ai <= -55.0:
+                    out = dict(item)
+                    out["score"] = max(45, int(out["score"]) - 18)
+                    if isinstance(out.get("all_concepts"), list):
+                        out["all_concepts"] = [
+                            {**x, "score": max(45, int(x["score"]) - 18)} for x in out["all_concepts"]
+                        ]
+                    r_txt = str(ai.get("reason") or "뉴스 악재 주의")[:34]
+                    out["reasons"] = list(out.get("reasons") or [])[:2] + [f"⚠ 뉴스 주의: {r_txt}"]
+                    return out
+        except Exception:
+            pass
+        return item
+
+    kept = []
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futs = [pool.submit(_audit, it) for it in head]
+        for f in as_completed(futs):
+            res = f.result()
+            if res is not None:
+                kept.append(res)
+    return kept + tail
+
+
 def main():
     out_path = os.environ.get("PICKS_US_OUT_PATH", "picks-us.json")
     prev_data = None
@@ -560,6 +610,7 @@ def main():
     price_map = {d["code"]: d["rows"][-1][3] for d in details if d.get("rows")}
     scored = [score_us_candidate(d, market_regime=us_regime) for d in details]
     scored = [x for x in scored if x]
+    scored = filter_us_candidates_risk(scored, check_limit=10)
     top5 = pick_diverse_top5(scored)
     if not top5:
         print("[WARN] 미국 조건 통과 종목 0건 — 기존 picks-us.json을 유지합니다.")

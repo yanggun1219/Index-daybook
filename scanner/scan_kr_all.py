@@ -359,8 +359,8 @@ def krx_round(price: float, mode: str = "nearest") -> int:
     return int(round(price / t) * t)
 
 
-def detect_kr_market_regime() -> str:
-    """KODEX 200(069500) 20/60일선 기준 시장 장세 판정 (bull / neutral / bear)"""
+def detect_kr_market_regime() -> tuple[str, float]:
+    """KODEX 200(069500) 20/60일선 기준 시장 장세(bull / neutral / bear) 및 당일 등락률(%) 반환"""
     try:
         now = datetime.now(KST)
         start_dt = (now - timedelta(days=130)).strftime("%Y%m%d")
@@ -369,20 +369,120 @@ def detect_kr_market_regime() -> str:
         raw = fetch_text(url, timeout=6.0).replace("'", '"').strip()
         parsed = json.loads(raw)
         closes = [parse_num(r[4]) for r in parsed[1:] if isinstance(r, list) and len(r) >= 5 and parse_num(r[4]) > 0]
+        day_pct = ((closes[-1] / closes[-2]) - 1.0) * 100.0 if len(closes) >= 2 and closes[-2] > 0 else 0.0
         if len(closes) >= 60:
             c = closes[-1]
             m20 = sum(closes[-20:]) / 20.0
             m60 = sum(closes[-60:]) / 60.0
             if c < m60:
-                return "bear"
+                return "bear", round(day_pct, 2)
             if c > m20 > m60:
-                return "bull"
+                return "bull", round(day_pct, 2)
+        return "neutral", round(day_pct, 2)
     except Exception:
         pass
-    return "neutral"
+    return "neutral", 0.0
 
 
-def score_candidate(det, market_regime: str = "neutral"):
+BAD_DISCLOSURE_RE = re.compile(
+    r"(유상증자결정|주주배정|제3자배정유상증자|전환사채권발행결정|신주인수권부사채권발행결정|"
+    r"교환사채권발행결정|감자결정|단일판매.*공급계약해지|공급계약\s*해지|매매거래정지|"
+    r"관리종목지정|상장폐지|횡령|배임|회생절차개시|파산신청|영업정지|임상.*중단|임상.*실패|불성실공시법인)",
+    re.IGNORECASE,
+)
+FALSE_POS_DISCLOSURE_RE = re.compile(
+    r"(\(종속회사|\(자회사|종속회사의|발행가액확정|발행가액\s*확정|청약결과|납입완료|"
+    r"매매거래정지해제|거래정지\s*해제|관리종목지정해제|지정예고해제|불성실공시법인미지정|"
+    r"발행결정철회|유상증자결정철회|전환사채.*철회)",
+    re.IGNORECASE,
+)
+WORKER_URL = "https://index-daybook-live.yanggun1219.workers.dev"
+
+
+def check_kr_bad_disclosure(code: str, days_back: int = 4) -> str:
+    """최근 days_back일 내 공식 치명적 악재 공시가 있으면 제목 반환, 없으면 빈 문자열"""
+    try:
+        arr = fetch_json(f"https://m.stock.naver.com/api/stock/{code}/disclosure?page=1&pageSize=8", timeout=4.0)
+        if not isinstance(arr, list):
+            return ""
+        cutoff = datetime.now(KST) - timedelta(days=max(1, int(days_back)))
+        for it in arr:
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title") or "").strip()
+            if not title or FALSE_POS_DISCLOSURE_RE.search(title) or not BAD_DISCLOSURE_RE.search(title):
+                continue
+            dt_str = str(it.get("datetime") or "").strip()
+            if len(dt_str) >= 10:
+                try:
+                    pub = datetime(int(dt_str[0:4]), int(dt_str[5:7]), int(dt_str[8:10]), tzinfo=KST)
+                    if pub < cutoff:
+                        continue
+                except Exception:
+                    pass
+            return title
+    except Exception:
+        pass
+    return ""
+
+
+def check_worker_stock_ai_risk(code: str) -> dict:
+    """워커 /stock의 AI 종목 뉴스 리스크 조회 (실패 시 안전 통과)"""
+    try:
+        req = urllib.request.Request(
+            f"{WORKER_URL}/stock?q={urllib.parse.quote(str(code))}",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=15.0) as r:
+            d = json.loads(r.read().decode("utf-8", errors="replace"))
+        ai = d.get("stockNewsAi") if isinstance(d, dict) else None
+        return ai if isinstance(ai, dict) else {}
+    except Exception:
+        return {}
+
+
+def filter_kr_candidates_risk(scored_list: list[dict], check_limit: int = 12) -> list[dict]:
+    """TOP 5 선별 직전 상위 후보의 공식 악재 공시 차단 & AI 종목 악재 필터링"""
+    ordered = sorted(scored_list, key=lambda x: x["score"], reverse=True)
+    head = ordered[:check_limit]
+    tail = ordered[check_limit:]
+
+    def _audit(item):
+        c = item["code"]
+        bad_disc = check_kr_bad_disclosure(c, days_back=4)
+        if bad_disc:
+            print(f"      [FILTER] Excluded {item['name']}({c}) bad disclosure: {bad_disc[:40]}")
+            return None
+        ai = check_worker_stock_ai_risk(c)
+        if ai and ai.get("score") is not None:
+            sc_ai = float(ai.get("score") or 0)
+            if sc_ai <= -75.0:
+                print(f"      [FILTER] Excluded {item['name']}({c}) severe AI news ({sc_ai:.0f}): {ai.get('reason', '')}")
+                return None
+            if sc_ai <= -55.0:
+                out = dict(item)
+                out["score"] = max(45, int(out["score"]) - 18)
+                if isinstance(out.get("all_concepts"), list):
+                    out["all_concepts"] = [
+                        {**x, "score": max(45, int(x["score"]) - 18)} for x in out["all_concepts"]
+                    ]
+                r_txt = str(ai.get("reason") or "뉴스 악재 주의")[:34]
+                out["reasons"] = list(out.get("reasons") or [])[:2] + [f"⚠ 뉴스 주의: {r_txt}"]
+                print(f"      [FILTER] Penalized {item['name']}({c}) medium AI news ({sc_ai:.0f}): {r_txt}")
+                return out
+        return item
+
+    kept = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_audit, it) for it in head]
+        for f in as_completed(futs):
+            res = f.result()
+            if res is not None:
+                kept.append(res)
+    return kept + tail
+
+
+def score_candidate(det, market_regime: str = "neutral", bench_day_pct: float = 0.0):
     """4가지 서로 다른 단기 스윙(1~2일) 컨셉으로 평가해 최고 컨셉 및 추천 이유 산출"""
     rows = det["rows"]
     closes = [r[4] for r in rows]
@@ -436,6 +536,12 @@ def score_candidate(det, market_regime: str = "neutral"):
     if ma20 > 0 and ((cur / ma20) - 1.0) * 100.0 > 28.0:
         return None
 
+    # 공통 품질 필터: 장중 급등 후 종가가 일중 레인지 하위 58% 미만으로 밀린 '긴 윗꼬리(설거지 봉)' 차단
+    day_range = highs[-1] - lows[-1]
+    close_pos = ((cur - lows[-1]) / day_range) if day_range > 0 else 0.70
+    if day_pct >= 1.5 and close_pos < 0.58:
+        return None
+
     nm = str(det.get("name") or "")
     is_etf = (det.get("market") in ("ETF", "ETN")) or bool(ETF_NAME_RE.search(nm))
     is_inverse = bool(re.search(r"인버스|곱버스|숏|inverse|short", nm, re.I))
@@ -448,35 +554,43 @@ def score_candidate(det, market_regime: str = "neutral"):
 
     concepts = []
 
-    # 1) 조용한 매집형 (거래량 급증 + 주가 안정 + 수급 동반)
-    if accum_day_ratio >= 2.5 and dd60 >= -25.0:
-        sc = 54.0 + min(22.0, (accum_day_ratio - 2.0) * 6.5)
+    # 1) 조용한 매집형 (강화: 상승추세 20일선 위 + 양봉 + 60일 고점 -15% 이내 + 외인/기관 수급 동반 필수)
+    if (
+        not is_etf
+        and accum_day_ratio >= 2.5
+        and dd60 >= -15.0
+        and cur >= ma20
+        and cur >= opens[-1]
+        and day_pct >= 0.0
+        and any_inst_buy
+    ):
+        sc = 54.0 + min(20.0, (accum_day_ratio - 2.0) * 6.0)
         if both_buy:
             sc += 14.0
-        elif any_inst_buy:
+        else:
             sc += 7.0
-        if cur >= ma20:
-            sc += 5.0
         if -12.0 <= dd60 <= -2.0:
-            sc += 4.0  # 고점 과열 아님
+            sc += 5.0
         reasons = [
-            f"최근 거래량 평소 대비 {accum_day_ratio:.1f}배 급증에도 주가 {accum_day_pct:+.1f}%로 매물 소화",
-            "외인·기관 동반 순매수로 저가 매수 유입" if both_buy else ("기관성 수급 플러스 유지" if any_inst_buy else "대량 손바뀜 후 가격 안정"),
-            f"60일 고점 대비 {dd60:+.1f}% 위치로 부담 적은 자리",
+            f"20일선 상회 · 거래량 {accum_day_ratio:.1f}배 매집봉({accum_day_pct:+.1f}%) 출현",
+            "외인·기관 동반 순매수로 매물 소화" if both_buy else "기관성 수급 유입으로 저가 매집 확인",
+            f"60일 고점 대비 {dd60:+.1f}% 위치 · 양봉 마감으로 설거지 배제",
         ]
         concepts.append(("조용한 매집", sc, reasons))
 
-    # 2) 외인·기관 쌍끌이형
-    if both_buy and cur >= ma20 * 0.98:
-        sc = 56.0 + min(18.0, math.log10(max(10.0, frgn_3d + orgn_3d)) * 3.2)
+    # 2) 외인·기관 쌍끌이형 (강화: 양봉 마감 + 20일선 상회 + 의미 있는 3일 순매수 금액 필수)
+    net_3d_eok = ((frgn_3d + orgn_3d) * cur) / 1e8 if cur > 0 else 0.0
+    min_pair_eok = max(10.0, det["tr_eok"] * 0.05)
+    if both_buy and cur >= ma20 and cur >= opens[-1] and day_pct >= 0.3 and net_3d_eok >= min_pair_eok:
+        sc = 56.0 + min(18.0, math.log10(max(10.0, net_3d_eok)) * 7.5)
         if vol_ratio >= 1.3:
             sc += 8.0
         if cur > ma20 > ma60:
             sc += 8.0
         reasons = [
-            f"최근일({deal_date[-4:-2]}/{deal_date[-2:]}) 외인({frgn_d0:+,.0f})·기관({orgn_d0:+,.0f}) + 3일 누적 외인({frgn_3d:+,.0f})·기관({orgn_3d:+,.0f}) 쌍끌이" if len(deal_date) >= 8 else f"당일 외인({frgn_d0:+,.0f}주)·기관({orgn_d0:+,.0f}주) 및 3일 동반 순매수",
-            f"거래대금 {det['tr_eok']:,.0f}억 유입 · 20일선 상회 흐름",
-            "수급 연속성이 높아 1~2일 단기 추세 이어질 가능성",
+            f"최근일({deal_date[-4:-2]}/{deal_date[-2:]}) 외인·기관 동반 순매수 · 3일 누적 약 +{net_3d_eok:,.0f}억" if len(deal_date) >= 8 else f"당일 및 3일 외인·기관 쌍끌이 약 +{net_3d_eok:,.0f}억",
+            f"거래대금 {det['tr_eok']:,.0f}억 · 양봉({day_pct:+.1f}%)으로 20일선 상회",
+            "의미 있는 기관성 자금 연속 유입으로 단기 추세 유리",
         ]
         concepts.append(("외인·기관 쌍끌이", sc, reasons))
 
@@ -491,6 +605,54 @@ def score_candidate(det, market_regime: str = "neutral"):
             "외인·기관 수급 뒷받침으로 추가 슈팅 여력" if any_inst_buy else "단기 모멘텀 강해 익일 갭상승 노림수",
         ]
         concepts.append(("추세 돌파", sc, reasons))
+
+    # 3b) 에너지 응축 돌파 (VCP · 변동성 수축 후 거래량 첫 발사)
+    if not is_etf and len(rows) >= 22 and cur > ma20 and ma20 >= ma60 * 0.99:
+        prev5_rng = sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-6:-1] if r[4] > 0) / 5.0
+        prev20_rng = sum(((r[2] - r[3]) / r[4]) * 100.0 for r in rows[-21:-1] if r[4] > 0) / 20.0
+        box_hi5 = max(highs[-6:-1])
+        if (
+            prev5_rng > 0
+            and prev20_rng > 0
+            and prev5_rng <= prev20_rng * 0.78
+            and box_hi5 > 0
+            and cur >= box_hi5 * 1.002
+            and 2.0 <= day_pct <= 9.0
+            and vol_ratio >= 1.6
+            and cur >= opens[-1]
+            and close_pos >= 0.65
+        ):
+            squeeze_pct = int(round((1.0 - prev5_rng / prev20_rng) * 100.0))
+            sc = 58.0 + min(16.0, squeeze_pct * 0.45) + min(12.0, (vol_ratio - 1.2) * 5.0)
+            if any_inst_buy:
+                sc += 10.0
+            reasons = [
+                f"5일 변동폭이 20일 평균 대비 {squeeze_pct}% 응축 후 박스 상단({box_hi5:,.0f}원) 첫 돌파",
+                f"거래량 {vol_ratio:.1f}배 급증 + 일중상단 {int(round(close_pos * 100))}% 강한 양봉 마감",
+                "외인·기관 수급 동반 에너지 발사 초입" if any_inst_buy else "응축 후 첫 발사 구간으로 손익비 우수",
+            ]
+            concepts.append(("에너지 응축 돌파", sc, reasons))
+
+    # 3c) 시장 역행 주도주 (지수 약세/보합일 때 혼자 강하게 치고 나가는 RS 주도주)
+    rs_outperf = day_pct - float(bench_day_pct or 0.0)
+    if (
+        not is_etf
+        and float(bench_day_pct or 0.0) <= 0.3
+        and 2.5 <= day_pct <= 10.0
+        and rs_outperf >= 2.8
+        and cur > ma20
+        and cur >= opens[-1]
+        and close_pos >= 0.68
+        and det["tr_eok"] >= 100.0
+        and any_inst_buy
+    ):
+        sc = 58.0 + min(16.0, rs_outperf * 2.5) + (10.0 if both_buy else 5.0) + min(10.0, vol_ratio * 3.5)
+        reasons = [
+            f"지수({bench_day_pct:+.1f}%) 약세·보합 속 독자 +{day_pct:.1f}% 강세 (시장 대비 +{rs_outperf:.1f}%p)",
+            f"거래대금 {det['tr_eok']:,.0f}억 · 일중상단 {int(round(close_pos * 100))}% 탄탄한 마감",
+            "외인·기관 쌍끌이 유입으로 시장 안정 시 선도 탄력 기대" if both_buy else "기관성 수급 유입된 시장 역행 주도주",
+        ]
+        concepts.append(("시장 역행 주도주", sc, reasons))
 
     # 4) 눌림목 반등형
     if cur > ma60 and ma20 > ma60 and -7.0 <= ret5 <= 1.0 and 0.5 <= day_pct <= 7.0 and cur >= opens[-1]:
@@ -584,8 +746,8 @@ def score_candidate(det, market_regime: str = "neutral"):
 
     # 컨셉별 목표/손절 배수 차등화
     c_tp_mult, c_sl_mult = 1.00, 1.00
-    if "돌파" in best_concept:
-        c_tp_mult, c_sl_mult = 1.18, 0.92
+    if "돌파" in best_concept or "응축" in best_concept or "역행" in best_concept:
+        c_tp_mult, c_sl_mult = 1.18, 0.90
     elif "숏커버" in best_concept:
         c_tp_mult, c_sl_mult = 1.22, 1.05
     elif "눌림목" in best_concept:
@@ -800,16 +962,17 @@ def main():
             if res:
                 details.append(res)
 
-    market_regime = detect_kr_market_regime()
-    print(f"      KR market regime (069500): {market_regime}")
+    market_regime, bench_day_pct = detect_kr_market_regime()
+    print(f"      KR market regime (069500): {market_regime} ({bench_day_pct:+.2f}%)")
     scored = []
     for d in details:
-        sc = score_candidate(d, market_regime=market_regime)
+        sc = score_candidate(d, market_regime=market_regime, bench_day_pct=bench_day_pct)
         if sc:
             scored.append(sc)
 
     stock_scored = [x for x in scored if not x.get("is_etf")]
     etf_scored = [x for x in scored if x.get("is_etf")]
+    stock_scored = filter_kr_candidates_risk(stock_scored, check_limit=12)
     top5 = pick_diverse_top5(stock_scored)
     etf_top5 = pick_diverse_top5(etf_scored)
     if not top5 and not etf_top5:
