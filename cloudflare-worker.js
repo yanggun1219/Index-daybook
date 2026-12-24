@@ -2636,12 +2636,14 @@ async function handleScanRequest(url, env, headers) {
   }
 
   const cleanedStocks = valid.filter(x => !x.isEtf).slice(0, 5).map(({ reasons, ...rest }) => rest);
+  const watchCandidates = valid.filter(x => !x.isEtf).slice(0, 15).map(({ reasons, ...rest }) => rest);
   const cleanedEtfs = valid.filter(x => x.isEtf).slice(0, 5).map(({ reasons, ...rest }) => rest);
   const body = JSON.stringify({
     updatedKst: kst.stamp,
     modeLabel,
     scannedCount: valid.length,
     topPicks: cleanedStocks,
+    watchCandidates,
     etfTopPicks: cleanedEtfs
   });
   await cache.put(cKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=20' } }));
