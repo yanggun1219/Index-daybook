@@ -5119,6 +5119,7 @@ function renderSwingView() {
                   <span class="text-[10px] font-black opacity-55">#${idx + 1}</span>
                   <span class="text-[11px]" title="${isUs ? '미국' : '국내'}">${flag}</span>
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${stBg}; color:${stFg};">${escHoldHtml(it.status_label)}</span>
+                  ${(it.quiet_accum || (mt && mt.quiet_accum)) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? '#1E3A5F' : '#DBEAFE'}; color:${d ? '#93C5FD' : '#1D4ED8'};">💎 조용한 매집${(it.quiet_accum_vol || (mt && mt.quiet_accum_vol)) ? ' ' + (it.quiet_accum_vol || mt.quiet_accum_vol) + 'x' : ''}</span>` : ''}
                   <span class="text-[10px] font-bold opacity-55">${escHoldHtml(it.sector || '기타')}</span>
                   ${it.profile === 'v2_consensus' ? `<span class="text-[9.5px] font-black opacity-65">· 실적반영</span>` : ''}
                 </div>

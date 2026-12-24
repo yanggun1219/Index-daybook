@@ -483,7 +483,7 @@ def filter_kr_candidates_risk(scored_list: list[dict], check_limit: int = 12) ->
 
 
 def score_candidate(det, market_regime: str = "neutral", bench_day_pct: float = 0.0):
-    """4가지 서로 다른 단기 스윙(1~2일) 컨셉으로 평가해 최고 컨셉 및 추천 이유 산출"""
+    """핵심 5가지 단기 스윙(1~2일) 컨셉으로 평가해 최고 컨셉 및 추천 이유 산출"""
     rows = det["rows"]
     closes = [r[4] for r in rows]
     highs = [r[2] for r in rows]
@@ -554,34 +554,10 @@ def score_candidate(det, market_regime: str = "neutral", bench_day_pct: float = 
 
     concepts = []
 
-    # 1) 조용한 매집형 (강화: 상승추세 20일선 위 + 양봉 + 60일 고점 -15% 이내 + 외인/기관 수급 동반 필수)
-    if (
-        not is_etf
-        and accum_day_ratio >= 2.5
-        and dd60 >= -15.0
-        and cur >= ma20
-        and cur >= opens[-1]
-        and day_pct >= 0.0
-        and any_inst_buy
-    ):
-        sc = 54.0 + min(20.0, (accum_day_ratio - 2.0) * 6.0)
-        if both_buy:
-            sc += 14.0
-        else:
-            sc += 7.0
-        if -12.0 <= dd60 <= -2.0:
-            sc += 5.0
-        reasons = [
-            f"20일선 상회 · 거래량 {accum_day_ratio:.1f}배 매집봉({accum_day_pct:+.1f}%) 출현",
-            "외인·기관 동반 순매수로 매물 소화" if both_buy else "기관성 수급 유입으로 저가 매집 확인",
-            f"60일 고점 대비 {dd60:+.1f}% 위치 · 양봉 마감으로 설거지 배제",
-        ]
-        concepts.append(("조용한 매집", sc, reasons))
-
-    # 2) 외인·기관 쌍끌이형 (강화: 양봉 마감 + 20일선 상회 + 의미 있는 3일 순매수 금액 필수)
+    # 1) 외인·기관 쌍끌이형 (양봉 + 20일선 상회 + 의미 있는 3일 순매수 + 폭등 꼭지 +6.5% 초과 제외)
     net_3d_eok = ((frgn_3d + orgn_3d) * cur) / 1e8 if cur > 0 else 0.0
     min_pair_eok = max(10.0, det["tr_eok"] * 0.05)
-    if both_buy and cur >= ma20 and cur >= opens[-1] and day_pct >= 0.3 and net_3d_eok >= min_pair_eok:
+    if both_buy and cur >= ma20 and cur >= opens[-1] and 0.3 <= day_pct <= 6.5 and net_3d_eok >= min_pair_eok:
         sc = 56.0 + min(18.0, math.log10(max(10.0, net_3d_eok)) * 7.5)
         if vol_ratio >= 1.3:
             sc += 8.0
@@ -589,8 +565,8 @@ def score_candidate(det, market_regime: str = "neutral", bench_day_pct: float = 
             sc += 8.0
         reasons = [
             f"최근일({deal_date[-4:-2]}/{deal_date[-2:]}) 외인·기관 동반 순매수 · 3일 누적 약 +{net_3d_eok:,.0f}억" if len(deal_date) >= 8 else f"당일 및 3일 외인·기관 쌍끌이 약 +{net_3d_eok:,.0f}억",
-            f"거래대금 {det['tr_eok']:,.0f}억 · 양봉({day_pct:+.1f}%)으로 20일선 상회",
-            "의미 있는 기관성 자금 연속 유입으로 단기 추세 유리",
+            f"거래대금 {det['tr_eok']:,.0f}억 · 적정 양봉({day_pct:+.1f}%)으로 20일선 상회",
+            "과열 전 의미 있는 기관성 자금 연속 유입으로 단기 추세 유리",
         ]
         concepts.append(("외인·기관 쌍끌이", sc, reasons))
 
@@ -654,51 +630,24 @@ def score_candidate(det, market_regime: str = "neutral", bench_day_pct: float = 
         ]
         concepts.append(("시장 역행 주도주", sc, reasons))
 
-    # 4) 눌림목 반등형
-    if cur > ma60 and ma20 > ma60 and -7.0 <= ret5 <= 1.0 and 0.5 <= day_pct <= 7.0 and cur >= opens[-1]:
-        sc = 54.0 + min(15.0, day_pct * 2.2)
+    # 4) 눌림목 반등형 (강화: 외인·기관 수급 동반 필수)
+    if cur > ma60 and ma20 > ma60 and -7.0 <= ret5 <= 1.0 and 0.5 <= day_pct <= 7.0 and cur >= opens[-1] and (is_etf or any_inst_buy):
+        sc = 56.0 + min(15.0, day_pct * 2.2)
         if abs((cur / ma20) - 1.0) <= 0.035:
             sc += 12.0
-        if any_inst_buy:
+        if both_buy:
             sc += 10.0
+        elif any_inst_buy:
+            sc += 6.0
         reasons = [
             f"상승 추세(20일>60일) 중 5일 조정({ret5:+.1f}%) 뒤 반등 양봉 출현",
             f"20일 이동평균선({ma20:,.0f}원) 지지 확인",
-            "눌림 구간에서 수급 재유입으로 손익비 양호" if any_inst_buy else "단기 과열 식힌 뒤 재출발 구간",
+            "외인·기관 쌍끌이 재유입으로 손익비 우수" if both_buy else "눌림 구간에서 기관성 수급 재유입 확인",
         ]
         concepts.append(("눌림목 반등", sc, reasons))
 
-    # 5) 숏커버링 초입형 (낙폭 과대 + 외국인 매도→대량 순매수 급반전 + 거래량 동반 반등 양봉 + 공매도 잔고 보너스)
-    frgn_d0 = det.get("frgn_d0", 0)
-    frgn_prev = det.get("frgn_prev", 0)
-    frgn_sell_days = det.get("frgn_sell_days", 0)
-    short_ratio = det.get("short_ratio", 0.0)
-    ret20 = ((cur / closes[-21]) - 1.0) * 100.0 if len(closes) >= 21 and closes[-21] > 0 else 0.0
-    if (
-        not is_etf
-        and dd60 <= -10.0
-        and day_pct >= 2.0
-        and cur >= opens[-1]
-        and cur >= ma5
-        and vol_ratio >= 1.4
-        and frgn_d0 > 0
-        and (frgn_prev < 0 or short_ratio >= 0.8)
-    ):
-        sc = 56.0 + min(14.0, day_pct * 1.5) + min(12.0, (vol_ratio - 1.0) * 5.0)
-        if frgn_sell_days >= 2 and frgn_prev < 0:
-            sc += 10.0
-        if short_ratio >= 1.0:
-            sc += min(12.0, short_ratio * 3.5)
-        elif ret20 <= -6.0:
-            sc += 5.0
-        reasons = [
-            (f"공매도 잔고 비중 {short_ratio:.2f}% · 60일 고점 대비 {dd60:+.1f}% 낙폭 구간"
-             if short_ratio >= 0.5
-             else f"60일 고점 대비 {dd60:+.1f}% · 20일 {ret20:+.1f}% 낙폭 과대 구간"),
-            f"매도 우위({frgn_sell_days}일 매도)였던 외국인이 오늘 {frgn_d0:+,.0f}주 순매수 급반전",
-            f"거래량 {vol_ratio:.1f}배 동반 반등({day_pct:+.1f}%)으로 5일선 돌파 · 숏 환매수 자극",
-        ]
-        concepts.append(("숏커버링 초입", sc, reasons))
+    # (18시 일봉 숏커버링 초입은 T+2일 지연·역배열 데드캣 리스크로 제거 -> 장중 실시간 5일 공매도 평단 돌파 전용)
+    # (조용한 매집은 4~12주 스윙 점수판 swing_scoring.py로 이관)
 
     # ETF·ETN 전용 1: 추세/거래대금 모멘텀 (대형 ETF 특성상 거래량 1.15배↑ & +0.6%↑ 양봉)
     if is_etf and cur >= opens[-1] and cur >= ma5 and 0.6 <= day_pct <= 12.0 and vol_ratio >= 1.15:

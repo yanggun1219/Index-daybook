@@ -365,7 +365,34 @@ def compute_swing_score(
     ov_res = score_regime_overheat(t_res["disp20_pct"], bench_above_ma60)
     fn_res = score_consensus_fundamental(consensus, prev_consensus)
 
-    raw_pf = t_res["score"] + rs_res["score"] + hi_res["score"] + fl_res["score"] + ov_res["score"]
+    # 스윙 전용 '조용한 매집' 시그널 (비과열 20일 이격 +8% 이내 + 60일선 위 + 20일 기관성 순유입 + 최근 10일 매집봉 2.2배↑)
+    quiet_accum = False
+    quiet_accum_vol = 0.0
+    if (
+        t_res["above_ma60"]
+        and t_res["disp20_pct"] <= 8.0
+        and fl_res["net_eok"] > 0
+        and fl_res["pos_ratio_pct"] >= 50.0
+        and len(rows) >= 25
+    ):
+        vols = [float(r[5]) if len(r) >= 6 else 0.0 for r in rows]
+        opens = [float(r[1]) if len(r) >= 2 else float(r[4]) for r in rows]
+        best_vr = 0.0
+        for idx in range(max(20, len(rows) - 10), len(rows)):
+            base_v = sum(vols[idx - 20 : idx]) / 20.0
+            if base_v <= 0:
+                continue
+            vr = vols[idx] / base_v
+            dp = ((closes[idx] / closes[idx - 1]) - 1.0) * 100.0 if closes[idx - 1] > 0 else 0.0
+            if vr >= 2.2 and -1.5 <= dp <= 4.5 and closes[idx] >= opens[idx] * 0.99:
+                if vr > best_vr:
+                    best_vr = vr
+        if best_vr >= 2.2:
+            quiet_accum = True
+            quiet_accum_vol = round(best_vr, 1)
+
+    accum_bonus = 4.0 if quiet_accum else 0.0
+    raw_pf = t_res["score"] + rs_res["score"] + hi_res["score"] + fl_res["score"] + ov_res["score"] + accum_bonus
     pf_clamped = max(0.0, min(100.0, raw_pf))
 
     if fn_res is not None:
@@ -438,6 +465,8 @@ def compute_swing_score(
         "status": status_code,
         "status_label": status_label,
         "exit_reason": exit_reason,
+        "quiet_accum": quiet_accum,
+        "quiet_accum_vol": quiet_accum_vol,
         "add_buy_lo": add_lo,
         "add_buy_hi": add_hi,
         "stop_ma60": stop_ma60,
@@ -464,6 +493,8 @@ def compute_swing_score(
             "flow_days": fl_res["days"],
             "flow_pos_days": fl_res["pos_days"],
             "flow_net_eok": fl_res["net_eok"],
+            "quiet_accum": quiet_accum,
+            "quiet_accum_vol": quiet_accum_vol,
             "op_yoy_pct": fn_res["op_yoy_pct"] if fn_res else None,
             "eps_yoy_pct": fn_res["eps_yoy_pct"] if fn_res else None,
             "fwd_per": fn_res["fwd_per"] if fn_res else None,

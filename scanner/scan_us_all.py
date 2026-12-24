@@ -377,12 +377,13 @@ def score_us_candidate(det, market_regime: str = "neutral"):
         ]
         concepts.append(("눌림목 반등", sc, reasons))
 
-    if cur > ma5 and cur > ma20 and ma20 > ma60 and ret20 >= 4.0 and day_pct >= 0.3:
+    disp20_us = ((cur / ma20) - 1.0) * 100.0 if ma20 > 0 else 0.0
+    if cur > ma5 and cur > ma20 and ma20 > ma60 and 4.0 <= ret20 <= 22.0 and 0.3 <= day_pct <= 5.5 and cur >= opens[-1] and disp20_us <= 12.0:
         sc = 53.0 + min(18.0, ret20 * 0.8) + min(10.0, day_pct * 1.5)
         reasons = [
-            f"20일 수익률 {ret20:+.1f}% · 완벽한 정배열(현재가>5일>20일>60일)",
+            f"20일 수익률 {ret20:+.1f}% · 비과열 정배열(20일 이격 {disp20_us:+.1f}%)",
             f"거래대금 ${tr_mil:,.0f}M으로 시장 내 상대 강도 상위권",
-            "주도 추세가 살아 있어 1~3일 눌림·돌파 대응 유리",
+            "과열 전 주도 추세가 살아 있어 1~3일 눌림·돌파 대응 유리",
         ]
         concepts.append(("상대 강도 주도", sc, reasons))
 
