@@ -2420,15 +2420,17 @@ async function fetchKisVolumeRank(token, env) {
     const skipRe = /스팩|SPAC|리츠|CD금리|KOFR|머니마켓|단기통안채|초단기채|파킹|우$|우B$|우C$/i;
     const out = [];
     for (const r of j.output) {
-      const code = String(r.mksc_shrn_iscd || '').trim();
+      const code = String(r.mksc_shrn_iscd || '').trim().toUpperCase();
       const name = String(r.hts_kor_isnm || '').trim();
       const price = Number(r.stck_prpr);
       const pct = Number(r.prdy_ctrt);
       const trVal = Number(r.acml_tr_pbmn || 0);
       const volInrt = Number(r.vol_inrt || 0);
-      if (!/^\d{6}$/.test(code) || !name || skipRe.test(name) || !Number.isFinite(price) || price < 1000) continue;
-      out.push({ code, name, price, pct: Number.isFinite(pct) ? pct : 0, trVal, volInrt: Number.isFinite(volInrt) ? volInrt : 0, isFav: false, isEtf: isEtfEtnName(name) });
-      if (out.length >= 28) break;
+      const isEtfItem = isEtfEtnName(name);
+      const minPrice = isEtfItem ? 50 : 1000;
+      if (!/^[0-9A-Z]{6}$/.test(code) || !/\d/.test(code) || !name || skipRe.test(name) || !Number.isFinite(price) || price < minPrice) continue;
+      out.push({ code, name, price, pct: Number.isFinite(pct) ? pct : 0, trVal, volInrt: Number.isFinite(volInrt) ? volInrt : 0, isFav: false, isEtf: isEtfItem });
+      if (out.length >= 30) break;
     }
     return out;
   } catch (_) {
@@ -2444,9 +2446,26 @@ async function handleScanRequest(url, env, headers) {
   const favNames = favParam ? favParam.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8) : [];
 
   const cache = caches.default;
-  const cKey = new Request(`https://kis-scan-cache.internal/v1122/${encodeURIComponent(favNames.join('|'))}`);
+  const cKey = new Request(`https://kis-scan-cache.internal/v11282/${encodeURIComponent(favNames.join('|'))}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
+
+  // 단타·종베 적합 ETF 분류: 국내 지수 2배수(레버리지/인버스) + 아시아 동시간대 장중 ETF만 허용 (미국·유럽·채권·금리·배당·커버드콜 제외)
+  const CORE_KR_LEV_CODES = new Set(['122630', '233740', '252670', '251340']);
+  const BAD_ETF_RE = /미국|S&P|나스닥|필라델피아|다우|유로|독일|채권|국채|국고채|회사채|금리|KOFR|CD|SOFR|MMF|머니마켓|파킹|단기채|단기통안|초단기|배당|커버드콜|리츠|월배당/i;
+  const ASIA_ETF_RE = /차이나|항셍|중국|CSI|홍콩|일본|니케이|Nikkei|TOPIX|인도|니프티|Nifty|대만/i;
+  const KR_INDEX_ETF_RE = /(코스피|200|코스닥|150).*(레버리지|인버스|2X|2배)|^(KODEX|TIGER|RISE|ACE|SOL|HANARO|PLUS)\s+(레버리지|인버스|200선물인버스|코스닥150)/i;
+  const isTradeableIntradayEtf = (code, name, trVal = 0) => {
+    const nm = String(name || '');
+    if (CORE_KR_LEV_CODES.has(code)) return { ok: true, isAsia: false };
+    if (BAD_ETF_RE.test(nm)) return { ok: false, isAsia: false };
+    if (KR_INDEX_ETF_RE.test(nm)) return { ok: true, isAsia: false };
+    if (ASIA_ETF_RE.test(nm)) {
+      // 아시아 ETF는 거래대금 10억 이상 또는 기본 감시 대상(trVal === -1)만 허용해 호가 얇은 레버리지 배제
+      return { ok: trVal < 0 || trVal >= 1e9, isAsia: true };
+    }
+    return { ok: false, isAsia: false };
+  };
 
   const kst = getKstNow();
   const kstDate = new Date(kst.nowMs + 9 * 3600 * 1000);
@@ -2500,13 +2519,39 @@ async function handleScanRequest(url, env, headers) {
   for (const r of ranked) {
     if (usedCodes.has(r.code)) continue;
     const isE = isEtfEtnName(r.name);
-    if (isE && etfCnt >= 8) continue;
-    if (!isE && stockCnt >= 12) continue;
-    usedCodes.add(r.code);
-    const pk = pickMap.get(r.code);
-    pool.push({ ...r, isEtf: isE, isFav: false, isPick: Boolean(pk), pickConcept: pk ? pk.pickConcept : '' });
-    if (isE) etfCnt++; else stockCnt++;
-    if (stockCnt >= 12 && etfCnt >= 8) break;
+    if (isE) {
+      if (etfCnt >= 8) continue;
+      const etfChk = isTradeableIntradayEtf(r.code, r.name, r.trVal || 0);
+      if (!etfChk.ok) continue;
+      usedCodes.add(r.code);
+      const pk = pickMap.get(r.code);
+      pool.push({ ...r, isEtf: true, isAsiaEtf: etfChk.isAsia, isFav: false, isPick: Boolean(pk), pickConcept: pk ? pk.pickConcept : '' });
+      etfCnt++;
+    } else {
+      if (stockCnt >= 14) continue;
+      usedCodes.add(r.code);
+      const pk = pickMap.get(r.code);
+      pool.push({ ...r, isEtf: false, isAsiaEtf: false, isFav: false, isPick: Boolean(pk), pickConcept: pk ? pk.pickConcept : '' });
+      stockCnt++;
+    }
+    if (stockCnt >= 14 && etfCnt >= 8) break;
+  }
+
+  // 국내 지수 2배수 4종 + 아시아 장중 핵심 2종은 거래대금 순위 밖이어도 기본 ETF 감시 풀에 보장
+  const coreEtfs = [
+    { code: '122630', name: 'KODEX 레버리지', isAsia: false },
+    { code: '233740', name: 'KODEX 코스닥150레버리지', isAsia: false },
+    { code: '252670', name: 'KODEX 200선물인버스2X', isAsia: false },
+    { code: '251340', name: 'KODEX 코스닥150선물인버스', isAsia: false },
+    { code: '371160', name: 'TIGER 차이나항셍테크', isAsia: true },
+    { code: '241180', name: 'TIGER 일본니케이225', isAsia: true },
+  ];
+  for (const ce of coreEtfs) {
+    if (etfCnt >= 8) break;
+    if (usedCodes.has(ce.code)) continue;
+    usedCodes.add(ce.code);
+    pool.push({ code: ce.code, name: ce.name, price: NaN, pct: NaN, trVal: 0, volInrt: 0, isEtf: true, isAsiaEtf: ce.isAsia, isFav: false, isPick: false, pickConcept: '' });
+    etfCnt++;
   }
 
   if (stockCnt < 5) {
@@ -2515,14 +2560,14 @@ async function handleScanRequest(url, env, headers) {
       const d = KR_STOCK_DICT[fn];
       if (d && !usedCodes.has(d.code)) {
         usedCodes.add(d.code);
-        pool.push({ code: d.code, name: d.name, price: NaN, pct: NaN, trVal: 0, volInrt: 0, isEtf: false, isFav: false, isPick: false, pickConcept: '' });
+        pool.push({ code: d.code, name: d.name, price: NaN, pct: NaN, trVal: 0, volInrt: 0, isEtf: false, isAsiaEtf: false, isFav: false, isPick: false, pickConcept: '' });
         stockCnt++;
       }
       if (stockCnt >= 8) break;
     }
   }
 
-  const targetPool = pool.slice(0, 20);
+  const targetPool = pool.slice(0, 22);
   const scoredList = await Promise.all(targetPool.map(async (item) => {
     try {
       const itemFlags = inferKrSectorAndFlags(item.name, 'general');
@@ -2546,6 +2591,9 @@ async function handleScanRequest(url, env, headers) {
       const rangePos = (Number.isFinite(high) && Number.isFinite(low) && high > low)
         ? ((price - low) / (high - low))
         : 0.5;
+      const dayRangePct = (Number.isFinite(high) && Number.isFinite(low) && high > low && price > 0)
+        ? ((high - low) / price) * 100
+        : 0;
       // ETF·ETN은 LP(기관) 착시 방지를 위해 기관 수급 점수 제외
       const netFlow = (!isEtfItem && invObj) ? ((Number(invObj.frgnQty) || 0) + (Number(invObj.orgnQty) || 0)) : 0;
 
@@ -2600,8 +2648,10 @@ async function handleScanRequest(url, env, headers) {
         low: Number.isFinite(low) ? low : null,
         openDiff: Number.isFinite(openDiff) ? Number(openDiff.toFixed(2)) : null,
         rangePos: Number.isFinite(rangePos) ? Number(rangePos.toFixed(3)) : null,
+        dayRangePct: Number.isFinite(dayRangePct) ? Number(dayRangePct.toFixed(2)) : null,
         score,
         isEtf: isEtfItem,
+        isAsiaEtf: Boolean(item.isAsiaEtf || (isEtfItem && ASIA_ETF_RE.test(item.name))),
         isInverse: Boolean(itemFlags.isInverse),
         isLeverage: Boolean(itemFlags.isLeverage),
         isFav: item.isFav,
@@ -2637,7 +2687,10 @@ async function handleScanRequest(url, env, headers) {
 
   const cleanedStocks = valid.filter(x => !x.isEtf).slice(0, 5).map(({ reasons, ...rest }) => rest);
   const watchCandidates = valid.filter(x => !x.isEtf).slice(0, 15).map(({ reasons, ...rest }) => rest);
-  const cleanedEtfs = valid.filter(x => x.isEtf).slice(0, 5).map(({ reasons, ...rest }) => rest);
+  const cleanedEtfs = valid
+    .filter(x => x.isEtf && isTradeableIntradayEtf(x.code, x.name, -1).ok)
+    .slice(0, 6)
+    .map(({ reasons, ...rest }) => rest);
   const body = JSON.stringify({
     updatedKst: kst.stamp,
     modeLabel,
