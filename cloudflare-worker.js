@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 const KIS_BASE = 'https://openapi.koreainvestment.com:9443';
 const KB_BASE = 'https://developer.kbsec.com:32484';
 const ALLOWED_ORIGINS = [
@@ -3418,3 +3419,134 @@ export default {
     return new Response(payload, { status: 200, headers });
   }
 };
+// === BEGIN STORY-BRANCH-WRITER RPC RELAY ===
+export class StoryGeminiRelay extends WorkerEntrypoint {
+  async hasKey() {
+    return Boolean(this.env?.GEMINI_API_KEY && String(this.env.GEMINI_API_KEY).trim());
+  }
+
+  async suggest(req) {
+    const apiKey = String(this.env?.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      return { ok: false, reason: "API_KEY_MISSING", error: "GEMINI_API_KEY가 설정되어 있지 않습니다." };
+    }
+
+    const unitGuidelines = {
+      sentence: "각 카드는 정확히 1문장(한국어 35~75자 내외)으로 간결하고 인상 깊게 작성하세요.",
+      short: "각 카드는 자연스럽게 이어지는 2~3문장(한국어 110~200자 내외)으로 작성하세요.",
+      paragraph: "각 카드는 밀도 있는 1문단(4~5문장, 한국어 240~360자 내외)으로 작성하세요.",
+    };
+    const unit = req?.unit === "sentence" || req?.unit === "paragraph" ? req.unit : "short";
+    const paragraphs = Array.isArray(req?.paragraphs) ? req.paragraphs : [];
+    const recent = paragraphs.slice(-8);
+    const storySoFar =
+      recent.length === 0
+        ? "(아직 작성된 본문이 없습니다. 이야기의 첫 시작을 여는 매력적인 도입부 3가지를 제안해 주세요.)"
+        : recent
+            .map((p, idx) => `[문단 ${paragraphs.length - recent.length + idx + 1}]\n${p}`)
+            .join("\n\n");
+
+    const promptLines = [
+      "당신은 한국어 소설·에세이 공동 집필 파트너입니다.",
+      "사용자가 이어 쓰고 있는 글의 문체와 분위기를 해치지 않으면서, 바로 다음에 붙일 수 있는 서로 성격이 뚜렷하게 다른 3가지 선택지(A, B, C)를 제안하세요.",
+      "",
+      "[미니 설정집]",
+      `- 제목: ${String(req?.title || "").trim() || "미정"}`,
+      `- 장르·분위기: ${String(req?.settings?.genreMood || "").trim() || "자유 (자연스러운 문학 톤)"}`,
+      `- 등장인물 메모: ${String(req?.settings?.characters || "").trim() || "미정"}`,
+      `- 줄거리 메모: ${String(req?.settings?.plotNotes || "").trim() || "미정"}`,
+      "",
+      "[지금까지의 원고]",
+      storySoFar,
+      "",
+      "[생성 규칙]",
+      `- 분량: ${unitGuidelines[unit]}`,
+      "- 3가지 카드는 반드시 아래 역할을 뚜렷하게 구분해야 합니다:",
+      '  1) type: "A", label: "전개/사건" — 이야기를 앞으로 밀어주는 새로운 행동이나 사건',
+      '  2) type: "B", label: "심리/묘사" — 인물의 감정, 내면, 공간의 분위기를 깊게 묘사',
+      '  3) type: "C", label: "변수/반전" — 예상치 못한 대사, 갈등, 흐름의 전환',
+      "- 각 카드의 summary는 20자 이내의 한국어 한 줄 요약으로 작성하세요.",
+      "- 각 카드의 text에는 번호, 따옴표 감싸기, 메타 설명 없이 바로 원고에 들어갈 본문 문장만 작성하세요.",
+    ];
+
+    if (String(req?.hint || "").trim()) {
+      promptLines.push(`- 사용자의 방향 힌트(반드시 자연스럽게 반영): "${String(req.hint).trim()}"`);
+    }
+    if (Number(req?.variation || 0) > 0) {
+      promptLines.push(`- 재생성 요청(#${Number(req.variation)}): 직전과 겹치지 않는 새로운 전개·표현·관점으로 제안하세요.`);
+    }
+
+    const payload = {
+      contents: [{ role: "user", parts: [{ text: promptLines.join("\n") }] }],
+      generationConfig: {
+        temperature: Number(req?.variation || 0) > 0 ? 1.0 : 0.85,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            cards: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  type: { type: "STRING", enum: ["A", "B", "C"] },
+                  label: { type: "STRING" },
+                  summary: { type: "STRING" },
+                  text: { type: "STRING" },
+                },
+                required: ["type", "label", "summary", "text"],
+              },
+            },
+          },
+          required: ["cards"],
+        },
+      },
+    };
+
+    const models = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+    const defaultLabels = { A: "전개/사건", B: "심리/묘사", C: "변수/반전" };
+    let lastError = "Gemini API 호출 실패";
+
+    for (const model of models) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          lastError = `Gemini API 오류 (${model}, ${res.status}): ${errText.slice(0, 180)}`;
+          continue;
+        }
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!raw) {
+          lastError = `Gemini 응답이 비어 있습니다 (${model})`;
+          continue;
+        }
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed?.cards) || parsed.cards.length < 3) {
+          lastError = `Gemini 응답에서 3개 카드를 파싱하지 못했습니다 (${model})`;
+          continue;
+        }
+        const ordered = ["A", "B", "C"].map((t, idx) => {
+          const found = parsed.cards.find((c) => c.type === t) || parsed.cards[idx];
+          return {
+            type: t,
+            label: defaultLabels[t],
+            summary: String(found?.summary || "").trim() || defaultLabels[t],
+            text: String(found?.text || "").trim(),
+          };
+        });
+        return { ok: true, model, cards: ordered };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    return { ok: false, reason: "GEMINI_ERROR", error: lastError };
+  }
+}
+// === END STORY-BRANCH-WRITER RPC RELAY ===
