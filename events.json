@@ -1,10 +1,10 @@
 {
-  "updated_kst": "2026-12-23 19:39 KST",
+  "updated_kst": "2026-12-28 01:46 KST",
   "mode": "fact_4source",
   "counts": {
     "official": 10,
     "us_ipo": 0,
-    "kr_ipo": 0,
+    "kr_ipo": 1,
     "dart": 0,
     "manual": 0,
     "recent_past": 3
@@ -146,6 +146,23 @@
           "code": "VRTX",
           "name": "버텍스",
           "market": "US"
+        }
+      ]
+    },
+    {
+      "id": "kr_ipo_비앤비코리아_20270121",
+      "title": "[국내 대형 IPO] 비앤비코리아 청약·상장 일정",
+      "category": "IPO",
+      "event_date": "2027-01-21",
+      "date_note": "공모 청약일 확정 (2027.01.21~01.22)",
+      "summary": "희망/확정 공모가 60,000~70,000 · 주관사 미래에셋증권",
+      "source_type": "kr_ipo",
+      "source_url": "http://www.38.co.kr/html/fund/index.htm?o=k",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "006800",
+          "name": "미래에셋증권"
         }
       ]
     },
