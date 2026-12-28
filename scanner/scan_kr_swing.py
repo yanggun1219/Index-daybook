@@ -314,7 +314,9 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
                 continue
             start_ymd = (p_dt - timedelta(days=30)).strftime("%Y%m%d")
             end_ymd = (p_dt - timedelta(days=3)).strftime("%Y%m%d")
+            post_ymd = (p_dt + timedelta(days=5)).strftime("%Y%m%d")
             rets = []
+            post_rets = []
             for st in (ev.get("stocks") or []):
                 code = str(st.get("code") or "").strip()
                 rows = rows_by_code.get(code)
@@ -322,13 +324,17 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
                     continue
                 c0 = _find_close_on_or_before(rows, start_ymd)
                 c1 = _find_close_on_or_before(rows, end_ymd)
+                c2 = _find_close_on_or_before(rows, post_ymd)
                 if c0 and c1 and c0 > 0:
                     rets.append(round(((c1 / c0) - 1.0) * 100.0, 2))
+                if c1 and c2 and c1 > 0:
+                    post_rets.append(round(((c2 / c1) - 1.0) * 100.0, 2))
             if rets:
                 yearly.append({
                     "year": p_dt.year,
                     "date": p_str,
                     "avg_ret_pct": round(sum(rets) / len(rets), 2),
+                    "post_ret_pct": round(sum(post_rets) / len(post_rets), 2) if post_rets else None,
                     "win_cnt": sum(1 for x in rets if x > 0),
                     "total_cnt": len(rets),
                     "window": f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:]}~{end_ymd[4:6]}-{end_ymd[6:]}",
@@ -338,9 +344,13 @@ def compute_event_history_map(events_path: Path, rows_by_code: dict) -> dict:
             ws = [weights_tpl[i] if i < len(weights_tpl) else 0.15 for i in range(len(yearly))]
             w_sum = sum(ws)
             w_avg = round(sum(y["avg_ret_pct"] * w for y, w in zip(yearly, ws)) / w_sum, 2)
+            post_pairs = [(y["post_ret_pct"], w) for y, w in zip(yearly, ws) if y.get("post_ret_pct") is not None]
+            post_w_avg = round(sum(r * w for r, w in post_pairs) / sum(w for _, w in post_pairs), 2) if post_pairs else None
             out[eid] = {
                 "is_recurring": is_recurring,
                 "avg_ret_pct": w_avg,
+                "post_avg_ret_pct": post_w_avg,
+                "post_years_win": sum(1 for y in yearly if (y.get("post_ret_pct") or 0) > 0) if post_pairs else 0,
                 "win_cnt": yearly[0]["win_cnt"],
                 "total_cnt": yearly[0]["total_cnt"],
                 "years_cnt": len(yearly),

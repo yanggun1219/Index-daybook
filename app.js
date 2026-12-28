@@ -4702,6 +4702,73 @@ function evalEventStatus(dDay, matchedStocks) {
   return { label: '○ 바닥 관찰', tone: 'neutral', tip: '60일선 회복 또는 수급 유입 확인 후 매집 권장' };
 }
 
+function calcEventSellWindow(eventDateStr) {
+  if (!eventDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(eventDateStr).trim())) return '';
+  const [y, m, d] = String(eventDateStr).trim().split('-').map(Number);
+  const evUtc = new Date(Date.UTC(y, m - 1, d));
+  const wdNames = ['일', '월', '화', '수', '목', '금', '토'];
+  const biz = [];
+  let cur = new Date(evUtc.getTime());
+  for (let i = 0; i < 10 && biz.length < 3; i++) {
+    cur = new Date(cur.getTime() - 86400000);
+    const dw = cur.getUTCDay();
+    if (dw >= 1 && dw <= 5) biz.push(new Date(cur.getTime()));
+  }
+  if (!biz.length) return '';
+  const fmt = dt => `${String(dt.getUTCMonth() + 1).padStart(2, '0')}/${String(dt.getUTCDate()).padStart(2, '0')}(${wdNames[dt.getUTCDay()]})`;
+  const d3 = biz[biz.length - 1];
+  const d1 = biz[0];
+  return `${fmt(d3)} ~ ${fmt(d1)}`;
+}
+
+function buildEventExitGuide(ev, dDay, histStat, rankedUp) {
+  const winTxt = calcEventSellWindow(ev && ev.event_date);
+  const inSellWindow = dDay !== null && dDay >= 0 && dDay <= 5;
+  const postRaw = (histStat && histStat.is_recurring && histStat.post_avg_ret_pct !== null && histStat.post_avg_ret_pct !== undefined)
+    ? Number(histStat.post_avg_ret_pct)
+    : NaN;
+  const yCnt = Number((histStat && histStat.years_cnt) || 0);
+  const postWin = Number((histStat && histStat.post_years_win) || 0);
+  const leaderObj = (Array.isArray(rankedUp) && rankedUp.length && rankedUp[0].sw) ? rankedUp[0].sw : null;
+  const leaderIsUs = leaderObj ? isUsSwingCode(leaderObj.code, leaderObj) : false;
+
+  let tone = 'neutral';
+  let patternTxt = '기본 이벤트 청산 원칙 (D-3~D-1 선반영 익절)';
+  let actionTxt = winTxt
+    ? `1차 매도 창구 ${winTxt}에 50% 분할 익절 · 잔여는 개막 후 20일선/본전 이탈 시 정리`
+    : '개막 D-3~D-1 구간 50% 분할 익절 · 잔여는 개막 후 20일선/본전 이탈 시 정리';
+
+  if (Number.isFinite(postRaw)) {
+    const statLbl = yCnt >= 2 ? `${yCnt}년 가중 ${fmtSigned(postRaw, '%')} (${postWin}/${yCnt}년 상승)` : fmtSigned(postRaw, '%');
+    if (postRaw <= -1.5) {
+      tone = 'warn';
+      patternTxt = `과거 개막 후 셀온 우세 (D-3→D+5 ${statLbl})`;
+      actionTxt = winTxt
+        ? `${winTxt} 사이 70~100% 수익 확정 우선 · 개막일 추격·장기 보유 비추`
+        : 'D-3~D-1 사이 70~100% 수익 확정 우선 · 개막일 셀온 주의';
+    } else if (postRaw >= 1.5) {
+      tone = 'good';
+      patternTxt = `과거 행사 후 추세 지속 (D-3→D+5 ${statLbl})`;
+      actionTxt = winTxt
+        ? `${winTxt} 절반(50%) 익절 후 잔여는 20일선 이탈 전까지 추세 추적 유리`
+        : 'D-3 절반(50%) 익절 후 잔여는 20일선 이탈 전까지 추세 추적 유리';
+    } else {
+      tone = 'neutral';
+      patternTxt = `과거 행사 후 혼조 (D-3→D+5 ${statLbl})`;
+      actionTxt = winTxt
+        ? `${winTxt} 50% 분할 익절 · 잔여는 개막 직후 약세 시 본전 정리`
+        : 'D-3~D-1 50% 분할 익절 · 잔여는 개막 직후 약세 시 본전 정리';
+    }
+  }
+
+  let stopLine = '';
+  if (leaderObj && leaderObj.stop_ma60) {
+    const tpTxt = leaderObj.tp1_price ? ` · 1차 저항 ${fmtSwingPx(leaderObj.tp1_price, leaderIsUs)}` : '';
+    stopLine = `대장주 ${leaderObj.name} 60일선 손절 ${fmtSwingPx(leaderObj.stop_ma60, leaderIsUs)}${tpTxt}`;
+  }
+  return { winTxt, inSellWindow, tone, patternTxt, actionTxt, stopLine };
+}
+
 function scoreEventCard(ev, dDay, matchedStocks, histStat) {
   const valid = (matchedStocks || []).filter(Boolean);
   // 1) 과거 동일 시기 수익률 또는 미국 대형 IPO 유사 사례 동조화 점수 (30점)
@@ -5396,6 +5463,7 @@ function renderSwingView() {
         const evSc = ev._evScoreObj || { total: 0, line: '' };
         const rankedUp = rankEventStocks(stList, byCode);
         const evStrat = buildEventStrategy(ev, dDay, rankedUp, evHistMap[String(ev.id)], evSc);
+        const evExit = buildEventExitGuide(ev, dDay, evHistMap[String(ev.id)], rankedUp);
         const bgMap = {
           good: d ? '#064E3B' : '#DCFCE7',
           warn: d ? '#78350F' : '#FEF3C7',
@@ -5420,6 +5488,7 @@ function renderSwingView() {
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-[10px] font-black opacity-55 tabular">#${evIdx + 1}</span>
                 ${isPinned ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? 'rgba(16,185,129,0.22)' : '#D1FAE5'}; color:${d ? '#6EE7B7' : '#065F46'};">📌 고정됨</span>` : ''}
+                ${evExit.inSellWindow ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? 'rgba(244,63,94,0.22)' : '#FFE4E6'}; color:${d ? '#FDA4AF' : '#BE123C'};">🔔 매도 창구 진입</span>` : ''}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${bgMap[evSt.tone]}; color:${fgMap[evSt.tone]};">${evSt.label}</span>
                 <span class="text-[10px] font-bold opacity-60">${escHoldHtml(ev.category || '기타')}</span>
                 <span class="text-[9.5px] font-bold opacity-55">${isUser ? '[직접 등록]' : (ev.source_type === 'official' ? '[공식 일정]' : (ev.source_type === 'us_ipo' ? '[미국 대형 IPO]' : (ev.source_type === 'kr_ipo' ? '[국내 대형 IPO]' : (ev.source_type === 'dart' ? '[공식 공시]' : '[AI 수집 · 추정]'))))}</span>
@@ -5440,6 +5509,15 @@ function renderSwingView() {
             <div class="font-bold">🧭 ${escHoldHtml(evStrat.tactic)}</div>
             <div class="text-[10px] font-extrabold opacity-85 tabular">${escHoldHtml(evStrat.leaderLine)}</div>
             ${evSc.line ? `<div class="text-[9.5px] font-bold opacity-65 tabular">📊 ${escHoldHtml(evSc.line)}</div>` : ''}
+          </div>
+          <div class="text-[10.5px] font-semibold px-2.5 py-2 rounded-xl space-y-1 leading-relaxed" style="background:${evExit.inSellWindow ? (d ? 'rgba(244,63,94,0.12)' : '#FFF1F2') : (d ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.03)')}; border:1px solid ${evExit.inSellWindow ? (d ? 'rgba(251,113,133,0.45)' : '#FDA4AF') : c.border};">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-[10px] font-black" style="color:${evExit.tone === 'warn' ? (d ? '#FCD34D' : '#B45309') : (evExit.tone === 'good' ? (d ? '#6EE7B7' : '#047857') : c.text)};">📤 매도·청산 가이드</span>
+              ${evExit.winTxt ? `<span class="text-[9.5px] font-black tabular px-1.5 py-0.5 rounded-md" style="background:${bgMap[evExit.tone]}; color:${fgMap[evExit.tone]};">1차 창구 ${escHoldHtml(evExit.winTxt)}</span>` : ''}
+            </div>
+            <div class="text-[10px] font-bold opacity-85">${escHoldHtml(evExit.patternTxt)}</div>
+            <div class="font-bold">→ ${escHoldHtml(evExit.actionTxt)}</div>
+            ${evExit.stopLine ? `<div class="text-[9.5px] font-bold opacity-65 tabular">🛡 ${escHoldHtml(evExit.stopLine)}</div>` : ''}
           </div>
           <div class="flex flex-wrap gap-1.5">
             ${stList.map(s => {
