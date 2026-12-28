@@ -185,6 +185,8 @@ const state = {
   holdingsSimOpen: {},
   holdingsSimAmt: {},
   holdingsLiveProfiles: {},
+  holdingsLiveSwing: {},
+  holdingsLiveSwingFetching: {},
   holdingsLiveBusy: false,
   holdingsLiveTs: 0,
   alertsOpen: false,
@@ -3967,6 +3969,125 @@ function jumpToStockAnalysis(query) {
   fetchStockData(query, false);
 }
 
+function computeLiveSwingFromRows(code, payload, isUs) {
+  const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
+  if (rows.length < 20) return null;
+  const closes = rows.map(r => Number(r[1])).filter(v => Number.isFinite(v) && v > 0);
+  const highs = rows.map(r => Number(r[4] || r[1])).filter(v => Number.isFinite(v) && v > 0);
+  const lows = rows.map(r => Number(r[5] || r[1])).filter(v => Number.isFinite(v) && v > 0);
+  if (closes.length < 20) return null;
+
+  const cur = closes[closes.length - 1];
+  const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const ma20 = avg(closes.slice(-20));
+  const ma60 = closes.length >= 60 ? avg(closes.slice(-60)) : avg(closes);
+  const ma120 = closes.length >= 120 ? avg(closes.slice(-120)) : ma60;
+  const aboveMa60 = cur >= ma60;
+  const disp20 = ma20 > 0 ? Number((((cur / ma20) - 1) * 100).toFixed(2)) : 0;
+  const hi52 = Math.max(...highs.slice(-252));
+  const dd52 = hi52 > 0 ? Number((((cur / hi52) - 1) * 100).toFixed(2)) : 0;
+
+  const trPcts = [];
+  const startTr = Math.max(1, closes.length - 14);
+  for (let i = startTr; i < closes.length; i++) {
+    const pc = closes[i - 1];
+    const h = highs[i] || closes[i];
+    const l = lows[i] || closes[i];
+    if (pc > 0 && h > 0 && l > 0) {
+      const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      trPcts.push((tr / pc) * 100);
+    }
+  }
+  const atr14 = Math.max(1.2, Math.min(6.5, trPcts.length ? avg(trPcts) : 2.8));
+  const loBuf = Math.min(isUs ? 5.0 : 4.5, Math.max(1.0, atr14 * 0.65));
+  const hiBuf = Math.min(isUs ? 3.8 : 3.5, Math.max(1.0, atr14 * 0.55));
+  const stopBuf = Math.min(isUs ? 4.2 : 3.8, Math.max(0.8, atr14 * 0.55));
+
+  const fmtPx = (v, mode) => isUs ? Number(v.toFixed(2)) : roundKrxJs(v, mode);
+  const addLo = fmtPx(ma20 * (1 - loBuf / 100), 'down');
+  const addHi = fmtPx(ma20 * (1 + hiBuf / 100), 'up');
+  const stop60 = fmtPx(ma60 * (1 - stopBuf / 100), 'down');
+
+  const riskPct = (stop60 > 0 && stop60 < cur) ? Math.max(4.5, Math.min(14.0, ((cur - stop60) / cur) * 100)) : Math.max(5.0, atr14 * 2.5);
+  const tp2r = cur * (1 + Math.max(9.0, Math.min(28.0, riskPct * 2)) / 100);
+  let tp1Px, tp1Note;
+  if (hi52 >= cur * 1.07 && hi52 <= tp2r * 1.03) {
+    tp1Px = fmtPx(hi52, 'down');
+    tp1Note = '52주 고점 저항';
+  } else {
+    tp1Px = fmtPx(tp2r, 'up');
+    tp1Note = '손익비 2R';
+  }
+  if (tp1Px <= cur) tp1Px = fmtPx(cur * 1.10, 'up');
+  const tp1Pct = Number((((tp1Px / cur) - 1) * 100).toFixed(1));
+
+  let status = 'HOLD';
+  let statusLabel = '● 추세 유지';
+  let exitReason = '';
+  if (!aboveMa60) {
+    status = 'EXIT';
+    statusLabel = '▼ 추세 이탈';
+    exitReason = '60일선 이탈';
+  } else if (disp20 >= 12.0) {
+    status = 'OVERHEAT';
+    statusLabel = '▲ 과열 주의';
+    exitReason = `20일 이격 ${disp20 >= 0 ? '+' : ''}${disp20.toFixed(1)}%`;
+  } else if (cur >= ma20 && ma20 >= ma60 && dd52 >= -18.0) {
+    status = 'BUY';
+    statusLabel = '★ 추세 양호';
+  }
+
+  return {
+    code,
+    price: cur,
+    status,
+    status_label: statusLabel,
+    exit_reason: exitReason,
+    add_buy_lo: addLo,
+    add_buy_hi: addHi,
+    tp1_price: tp1Px,
+    tp1_pct: tp1Pct,
+    tp1_note: tp1Note,
+    stop_ma60: stop60,
+    isLiveComputed: true,
+    metrics: { ma20, ma60, ma120, disp20_pct: disp20, dd52_pct: dd52, atr14_pct: Number(atr14.toFixed(2)) },
+  };
+}
+
+async function ensureHoldingsLiveSwing(targets) {
+  if (!state.workerUrl || !Array.isArray(targets) || !targets.length) return;
+  const todo = targets.filter(t => {
+    const k = String(t.code || '').trim().toUpperCase();
+    return k && !state.holdingsLiveSwing[k] && !state.holdingsLiveSwingFetching[k];
+  });
+  if (!todo.length) return;
+  todo.forEach(t => { state.holdingsLiveSwingFetching[String(t.code).trim().toUpperCase()] = true; });
+  let updated = false;
+  await Promise.all(todo.map(async t => {
+    const k = String(t.code).trim().toUpperCase();
+    try {
+      const res = await fetch(`${state.workerUrl}/stock?q=${encodeURIComponent(k)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const sw = computeLiveSwingFromRows(k, data, Boolean(t.isUs));
+        if (sw) {
+          state.holdingsLiveSwing[k] = sw;
+          updated = true;
+        } else {
+          state.holdingsLiveSwing[k] = { unavailable: true };
+        }
+      } else {
+        state.holdingsLiveSwing[k] = { unavailable: true };
+      }
+    } catch (_) {
+      // 재시도 가능하도록 실패 시 영구 캐시하지 않음
+    } finally {
+      delete state.holdingsLiveSwingFetching[k];
+    }
+  }));
+  if (updated && state.tab === 'HOLDINGS') renderHoldingsView();
+}
+
 function renderHoldingsView() {
   const box = document.getElementById('holdings-view');
   if (!box) return;
@@ -4255,6 +4376,26 @@ function renderHoldingsView() {
   };
 
   const swingByCode = { ...((state.swingData && state.swingData.by_code) || {}), ...((state.swingUsData && state.swingUsData.by_code) || {}) };
+  // 스윙판 105~120종목 유니버스 밖 보유종목(미국 중소형주 등)은 워커 2년 일봉으로 자동 실시간 스윙 기준선 산출
+  if ((state.swingData || state.swingUsData) && !state.swingLoading) {
+    const missingLiveTargets = [];
+    usAll.forEach(h => {
+      const cd = String(h.code || '').trim().toUpperCase();
+      if (cd && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
+        missingLiveTargets.push({ code: cd, isUs: true });
+      }
+    });
+    krAll.forEach(h => {
+      const cd = String(h.code || '').trim().toUpperCase();
+      const nm = String(h.name || '');
+      if (cd && !/(인버스|곱버스|레버리지|2X|2배)/i.test(nm) && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
+        missingLiveTargets.push({ code: cd, isUs: false });
+      }
+    });
+    if (missingLiveTargets.length) {
+      ensureHoldingsLiveSwing(missingLiveTargets.slice(0, 8));
+    }
+  }
   const holdEvHistMap = mergeEventHistoryMaps(state.swingData && state.swingData.event_history, state.swingUsData && state.swingUsData.event_history);
   const holdHiddenEvs = loadHiddenEventIds();
   const holdEventsByCode = {};
@@ -4281,9 +4422,15 @@ function renderHoldingsView() {
 
   const renderSwingBadgeForHolding = (code, avgP = 0, isUs = false) => {
     const cdKey = String(code || '').trim().toUpperCase();
-    const sw = swingByCode[cdKey] || swingByCode[String(code)] || null;
+    const liveSw = state.holdingsLiveSwing[cdKey];
+    const sw = swingByCode[cdKey] || swingByCode[String(code)] || (liveSw && !liveSw.unavailable ? liveSw : null);
     const relEvs = holdEventsByCode[cdKey] || [];
-    if (!sw && !relEvs.length) return '';
+    if (!sw && !relEvs.length) {
+      if (state.holdingsLiveSwingFetching[cdKey]) {
+        return `<div class="mt-2 px-2.5 py-1.5 rounded-xl text-[10px] font-bold opacity-60" style="background:${subBg}; border:1px solid ${borderCol};">📈 실시간 스윙 기준선 계산 중...</div>`;
+      }
+      return '';
+    }
 
     let outHtml = '';
     if (sw) {
@@ -4294,6 +4441,9 @@ function renderHoldingsView() {
       const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
       const extra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
+      const headLbl = sw.isLiveComputed
+        ? `📈 실시간 스윙 · ${escHoldHtml(sw.status_label)}${extra}`
+        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(sw.status_label)}${extra}`;
 
       const curPx = Number(sw.price || 0);
       const stopPx = Number(sw.stop_ma60 || 0);
@@ -4318,7 +4468,7 @@ function renderHoldingsView() {
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
           <div class="px-2 py-1 rounded-lg flex items-center justify-between gap-2 text-[10.5px] font-black" style="background:${bg}; color:${fg};">
-            <span class="truncate">📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(sw.status_label)}${extra}</span>
+            <span class="truncate">${headLbl}</span>
             <span class="text-[9.5px] opacity-75 shrink-0">${escHoldHtml(tp1Note || '4~12주')}</span>
           </div>
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
