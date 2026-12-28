@@ -3224,7 +3224,7 @@ async function fetchStockData(query, silent = false) {
     }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '조회 실패');
-    if (state.stockDisplayNameHint && data && data.isKr && (/^\d{6}$/.test(data.name || '') || /^[A-Za-z0-9.,&\s-]+$/.test(data.name || ''))) {
+    if (state.stockDisplayNameHint && data && data.isKr && (/^(?=[0-9A-Z]{6}$)(?=.*\d)[0-9A-Z]{6}$/i.test(data.name || '') || /^[A-Za-z0-9.,&\s-]+$/.test(data.name || ''))) {
       data.name = state.stockDisplayNameHint;
     }
     state.stockDisplayNameHint = '';
@@ -5537,7 +5537,7 @@ function renderSwingView() {
       const codes = rawCodes
         .split(/[,\s]+/)
         .map(x => x.trim().toUpperCase())
-        .filter(x => /^\d{6}$/.test(x) || /^[A-Z][A-Z0-9.-]{0,5}$/.test(x));
+        .filter(x => /^(?=[0-9A-Z]{6}$)(?=.*\d)[0-9A-Z]{6}$/.test(x) || /^[A-Z][A-Z0-9.-]{0,5}$/.test(x));
       if (!title || !dt || !codes.length) {
         showToast('이벤트명, 날짜, 종목코드/티커를 확인해 주세요');
         return;
@@ -5558,7 +5558,7 @@ function renderSwingView() {
         stocks: codes.map(cd => ({
           code: cd,
           name: (allByCode[cd]?.name) || cd,
-          market: /^\d{6}$/.test(cd) ? 'KR' : 'US',
+          market: /^(?=[0-9A-Z]{6}$)(?=.*\d)[0-9A-Z]{6}$/.test(cd) ? 'KR' : 'US',
         })),
       });
       saveUserEvents(list);

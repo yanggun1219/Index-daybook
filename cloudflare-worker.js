@@ -10,6 +10,10 @@ const ALLOWED_ORIGINS = [
 const POS_WORDS = ['rally', 'surge', 'gain', 'rise', 'jump', 'beat', 'cut', 'dovish', 'cooling', 'growth', 'record', 'up', 'rebound', 'bull', 'soar', 'boost', '상승', '반등', '호조', '강세', '완화', '최고', '급등', '돌파', '기대', '순매수'];
 const NEG_WORDS = ['drop', 'fall', 'plunge', 'slump', 'crash', 'fear', 'inflation', 'hawkish', 'tariff', 'war', 'risk', 'down', 'selloff', 'bear', 'sink', 'tumble', '하락', '급락', '우려', '약세', '관세', '충격', '폭락', '위기', '경계', '순매도', '긴축'];
 
+function isKrCode(s) {
+  return /^(?=[0-9A-Z]{6}$)(?=.*\d)[0-9A-Z]{6}$/i.test(String(s || '').trim());
+}
+
 function corsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
   const allow = ALLOWED_ORIGINS.includes(origin) ? origin : 'https://yanggun1219.github.io';
@@ -795,7 +799,9 @@ async function scoreStockNewsRiskWithAi(symbol, stockName, items, env) {
 }
 
 async function fetchKrBadDisclosure(krCode) {
-  if (!krCode || !/^\d{6}$/.test(krCode)) return { hasBad: false };
+  const codeUp = String(krCode || '').trim().toUpperCase();
+  if (!isKrCode(codeUp)) return { hasBad: false };
+  krCode = codeUp;
   const badRe = /(유상증자결정|주주배정|제3자배정유상증자|전환사채권발행결정|신주인수권부사채권발행결정|교환사채권발행결정|감자결정|단일판매.*공급계약해지|공급계약\s*해지|매매거래정지|관리종목지정|상장폐지|횡령|배임|회생절차개시|파산신청|영업정지|임상.*중단|임상.*실패|불성실공시법인)/i;
   const fpRe = /(\(종속회사|\(자회사|종속회사의|발행가액확정|발행가액\s*확정|청약결과|납입완료|매매거래정지해제|거래정지\s*해제|관리종목지정해제|지정예고해제|불성실공시법인미지정|발행결정철회|유상증자결정철회|전환사채.*철회)/i;
   try {
@@ -1264,9 +1270,9 @@ function classifyUsSectorFromYahoo(qObj) {
   return 'us_tech';
 }
 
-async function fetchYahooDaily(symbol, rangeStr = '5y') {
+async function fetchYahooDaily(symbol, rangeStr = '5y', minRows = 30) {
   const cache = caches.default;
-  const cKey = new Request(`https://kis-y5y-cache.internal/v1111/${rangeStr}/${encodeURIComponent(symbol)}`);
+  const cKey = new Request(`https://kis-y5y-cache.internal/v11292/${rangeStr}/${minRows}/${encodeURIComponent(symbol)}`);
   const hit = await cache.match(cKey);
   if (hit) {
     try { return await hit.json(); } catch (_) {}
@@ -1304,7 +1310,7 @@ async function fetchYahooDaily(symbol, rangeStr = '5y') {
       }
       prevClose = c;
     }
-    if (rows.length < 30) return null;
+    if (rows.length < minRows) return null;
     const out = {
       symbol: meta.symbol || symbol,
       name: meta.shortName || meta.longName || symbol,
@@ -1322,7 +1328,9 @@ function fetchYahooDaily2Y(symbol) { return fetchYahooDaily(symbol, '5y'); }
 function fetchYahooDaily1Y(symbol) { return fetchYahooDaily(symbol, '1y'); }
 
 async function fetchKisStockPrice(token, env, code) {
-  if (!code || !/^\d{6}$/.test(code)) return null;
+  const codeUp = String(code || '').trim().toUpperCase();
+  if (!isKrCode(codeUp)) return null;
+  code = codeUp;
   // UN: KRX+NXT 통합시세 (평일 08:00~20:00 프리/애프터마켓 포함), 미지원 시 J(KRX) 폴백
   for (const mktCode of ['UN', 'J']) {
     try {
@@ -1363,7 +1371,9 @@ async function fetchKisStockPrice(token, env, code) {
 }
 
 async function fetchKisStrengthOrderbook(token, env, code) {
-  if (!token || !code || !/^\d{6}$/.test(code)) return null;
+  const codeUp = String(code || '').trim().toUpperCase();
+  if (!token || !isKrCode(codeUp)) return null;
+  code = codeUp;
   const baseHdrs = {
     'Content-Type': 'application/json; charset=UTF-8',
     authorization: `Bearer ${token}`,
@@ -1478,7 +1488,9 @@ async function fetchKisMarketInvestor(token, env, upjongCode, mktStr, ymd) {
 }
 
 async function fetchKisStockInvestor(token, env, code) {
-  if (!code || !/^\d{6}$/.test(code)) return null;
+  const codeUp = String(code || '').trim().toUpperCase();
+  if (!isKrCode(codeUp)) return null;
+  code = codeUp;
   // 종목별 외인기관 추정가집계 (HHPTJ04160200)
   try {
     const url = `${KIS_BASE}/uapi/domestic-stock/v1/quotations/investor-trend-estimate?MKSC_SHRN_ISCD=${code}`;
@@ -1532,12 +1544,12 @@ async function resolveKoreanStockFromNaver(q) {
       for (const it of rawItems) {
         if (it && typeof it === 'object' && !Array.isArray(it)) flat.push(it);
       }
-      // 6자리 국내 종목코드 우선 (정확 일치 -> 부분 일치 순)
-      const krItems = flat.filter(it => /^\d{6}$/.test(String(it.code || '').trim()));
+      // 6자리 국내 종목코드 우선 (숫자 6자리 + 영문 포함 신형 KRX 코드, 정확 일치 -> 부분 일치 순)
+      const krItems = flat.filter(it => isKrCode(it.code));
       if (krItems.length) {
         const qNorm = q.replace(/\s+/g, '').toLowerCase();
         const pick = krItems.find(it => String(it.name || '').replace(/\s+/g, '').toLowerCase() === qNorm) || krItems[0];
-        const code = String(pick.code).trim();
+        const code = String(pick.code).trim().toUpperCase();
         const typeStr = String(pick.typeName || pick.typeCode || '').toUpperCase();
         const isKq = typeStr.includes('코스닥') || typeStr.includes('KOSDAQ');
         const sym = isKq ? `${code}.KQ` : `${code}.KS`;
@@ -1568,7 +1580,9 @@ async function resolveKoreanStockFromNaver(q) {
 }
 
 async function resolveKrStockMetaByCode(code) {
-  if (!/^\d{6}$/.test(String(code || ''))) return null;
+  const codeUp = String(code || '').trim().toUpperCase();
+  if (!isKrCode(codeUp)) return null;
+  code = codeUp;
   const cache = caches.default;
   const cKey = new Request(`https://kr-name-cache.internal/v1/${code}`);
   try {
@@ -1621,17 +1635,18 @@ async function resolveStockTarget(rawQuery) {
   const direct = KR_STOCK_DICT[q] || KR_STOCK_DICT[q.toUpperCase()];
   if (direct) return direct;
 
-  // 6자리 국내 종목코드 직접 입력
-  if (/^\d{6}$/.test(q)) {
-    const byCode = Object.values(KR_STOCK_DICT).find(v => v.code === q);
+  // 6자리 국내 종목코드 직접 입력 (숫자 6자리 + 영문 포함 신형 KRX 코드)
+  const qUp = q.toUpperCase();
+  if (isKrCode(qUp)) {
+    const byCode = Object.values(KR_STOCK_DICT).find(v => v.code === qUp);
     if (byCode) return byCode;
-    const meta = await resolveKrStockMetaByCode(q);
+    const meta = await resolveKrStockMetaByCode(qUp);
     if (meta && meta.name) {
-      const sym = meta.isKq ? `${q}.KQ` : `${q}.KS`;
-      const altSym = meta.isKq ? `${q}.KS` : `${q}.KQ`;
-      return { sym, altSym, code: q, name: meta.name, sector: 'general' };
+      const sym = meta.isKq ? `${qUp}.KQ` : `${qUp}.KS`;
+      const altSym = meta.isKq ? `${qUp}.KS` : `${qUp}.KQ`;
+      return { sym, altSym, code: qUp, name: meta.name, sector: 'general' };
     }
-    return { sym: `${q}.KS`, altSym: `${q}.KQ`, code: q, name: q, sector: 'general' };
+    return { sym: `${qUp}.KS`, altSym: `${qUp}.KQ`, code: qUp, name: qUp, sector: 'general' };
   }
   // 이미 .KS / .KQ 또는 영문 티커
   if (/^[A-Za-z0-9.-]{1,12}$/.test(q)) {
@@ -1659,7 +1674,7 @@ async function resolveStockTarget(rawQuery) {
       } catch (_) {}
       return { sym: up, code: '', name: up, sector: 'us_tech' };
     }
-    if (isKr && /^\d{6}$/.test(code)) {
+    if (isKr && isKrCode(code)) {
       const meta = await resolveKrStockMetaByCode(code);
       if (meta && meta.name) {
         return { sym: up, altSym: up.endsWith('.KQ') ? `${code}.KS` : `${code}.KQ`, code, name: meta.name, sector: 'general' };
@@ -1739,13 +1754,13 @@ async function handleStockRequest(url, env, headers) {
   const sectorKey = SECTOR_PROFILES[reqSector] ? reqSector : (SECTOR_PROFILES[inferred0.sector] ? inferred0.sector : 'general');
   const profile = SECTOR_PROFILES[sectorKey];
   const cache = caches.default;
-  const cKey = new Request(`https://kis-stock-cache.internal/v11262/${encodeURIComponent(target.sym)}/${sectorKey}`);
+  const cKey = new Request(`https://kis-stock-cache.internal/v11292/${encodeURIComponent(target.sym)}/${sectorKey}`);
   const hit = await cache.match(cKey);
   if (hit) return new Response(await hit.text(), { status: 200, headers });
 
-  let mainData = await fetchYahooDaily(target.sym, '2y');
+  let mainData = await fetchYahooDaily(target.sym, '2y', 1);
   if (!mainData && target.altSym) {
-    mainData = await fetchYahooDaily(target.altSym, '2y');
+    mainData = await fetchYahooDaily(target.altSym, '2y', 1);
   }
   if (!mainData) {
     return new Response(JSON.stringify({ error: `시세 데이터를 불러오지 못했습니다 (${target.sym}).` }), { status: 502, headers });
@@ -2213,9 +2228,9 @@ async function handleTickRequest(url, env, headers) {
   const target = (url.searchParams.get('target') || url.searchParams.get('sym') || 'KOSPI').trim().toUpperCase();
   const kst = getKstNow();
   const isKrIdx = target === 'KOSPI' || target === 'KOSDAQ';
-  const isKrCode = /^\d{6}$/.test(target);
+  const isKrCodeTarget = isKrCode(target);
 
-  if (isKrIdx || isKrCode) {
+  if (isKrIdx || isKrCodeTarget) {
     if (!env.KIS_APP_KEY || !env.KIS_APP_SECRET) {
       return new Response(JSON.stringify({ error: 'KIS 미설정' }), { status: 503, headers });
     }
@@ -2494,7 +2509,8 @@ async function handleScanRequest(url, env, headers) {
 
   for (const fn of favNames) {
     const d = KR_STOCK_DICT[fn] || KR_STOCK_DICT[fn.toUpperCase()];
-    const code = d ? d.code : (/^\d{6}$/.test(fn) ? fn : '');
+    const fnUp = String(fn || '').trim().toUpperCase();
+    const code = d ? d.code : (isKrCode(fnUp) ? fnUp : '');
     const name = d ? d.name : fn;
     if (code && !usedCodes.has(code)) {
       usedCodes.add(code);
@@ -2714,7 +2730,9 @@ function parseKiwoomNum(v) {
 }
 
 async function fetchOracleKiwoomFlow(env, code) {
-  if (!env.ORACLE_RELAY_URL || !code || !/^\d{6}$/.test(code)) return null;
+  const codeUp = String(code || '').trim().toUpperCase();
+  if (!env.ORACLE_RELAY_URL || !isKrCode(codeUp)) return null;
+  code = codeUp;
   const base = String(env.ORACLE_RELAY_URL).replace(/\/+$/, '');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 5000);

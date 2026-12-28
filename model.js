@@ -849,11 +849,88 @@ function lookupPeerVal(peerRows, targetDate, strictBefore, isLevel) {
 
 function analyzeIndividualStock(payload) {
   const rows = Array.isArray(payload?.rows) ? payload.rows : [];
-  if (rows.length < 60) {
-    return { error: '분석에 필요한 일봉 데이터가 부족합니다 (최소 60거래일 필요).' };
+  if (!rows.length) {
+    return { error: '시세 일봉 데이터가 없습니다.' };
   }
   const isKr = Boolean(payload.isKr);
   const peers = Array.isArray(payload.peers) ? payload.peers : [];
+
+  // 신규 상장(60거래일 미만) 종목: 통계 모델 대신 가용 일봉 변동성 + 실시간 시세·수급·뉴스 중심으로 정상 표시
+  if (rows.length < 60) {
+    const lastRow = rows[rows.length - 1];
+    const recentSlice = rows.slice(-10);
+    const rets = recentSlice.map(r => Number(r[2])).filter(v => Number.isFinite(v));
+    const meanR = rets.length ? rets.reduce((s, v) => s + v, 0) / rets.length : 0;
+    const rawVol = rets.length >= 2
+      ? Math.sqrt(rets.reduce((s, v) => s + (v - meanR) ** 2, 0) / rets.length)
+      : Math.max(2.2, Math.abs(Number(lastRow[2]) || 0) * 0.6);
+    const vol10 = Number(Math.max(1.2, Math.min(12, rawVol || 3.0)).toFixed(2));
+    const lowPct = Number((-1.2816 * vol10).toFixed(2));
+    const highPct = Number((1.2816 * vol10).toFixed(2));
+    const close = Number(lastRow[1]) || 0;
+    const ret1 = Number(lastRow[2]) || 0;
+    const upRets = rows.map(r => Number(r[2])).filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    const dnRets = rows.map(r => Number(r[2])).filter(v => Number.isFinite(v) && v <= 0).sort((a, b) => a - b);
+    const med = arr => (arr.length ? arr[Math.floor(arr.length / 2)] : 0);
+    const contributions = peers.map(pr => {
+      const pv = lookupPeerVal(pr.rows, lastRow[0], false, pr.isLevel);
+      return Number.isFinite(pv) ? {
+        key: pr.sym,
+        label: pr.label,
+        value: pv,
+        unit: pr.isLevel ? (pr.unit || '') : '%',
+        isLevel: Boolean(pr.isLevel),
+        impactPct: 0
+      } : null;
+    }).filter(Boolean);
+    return {
+      symbol: payload.symbol,
+      name: payload.name,
+      sector: payload.sector,
+      sectorLabel: payload.sectorLabel,
+      currency: payload.currency || (isKr ? 'KRW' : 'USD'),
+      isKr,
+      isNewListing: true,
+      isLiveIntraday: Boolean(payload.isLiveIntraday),
+      updatedKst: payload.updatedKst || '',
+      date: lastRow[0],
+      close,
+      ret1,
+      p: 0.5,
+      down: 0.5,
+      score: 50,
+      base: 0.5,
+      lowPct,
+      highPct,
+      loPrice: close * (1 + lowPct / 100),
+      hiPrice: close * (1 + highPct / 100),
+      gainMed: med(upRets),
+      lossMed: med(dnRets),
+      signal: { label: `신규 상장 (${rows.length}거래일) · 데이터 축적 중`, tone: 'slate' },
+      reliability: {
+        label: `신규 상장 (${rows.length}거래일 · 실시간 수급 중심)`,
+        tone: 'amber',
+        desc: '상장 60거래일 미만 종목으로 과거 통계 모델 대신 가용 일봉 변동성과 실시간 시세·호가·수급·뉴스를 표시합니다.'
+      },
+      contributions,
+      recentRows: rows.slice(-30),
+      perp: payload.perp || null,
+      news: Array.isArray(payload.news) ? payload.news : [],
+      vol10,
+      low: lowPct,
+      high: highPct,
+      backtest: {
+        n: 0,
+        trainN: rows.length,
+        brierModel: null,
+        brierBase: null,
+        cov80: null,
+        hiN: 0,
+        hiAcc: null,
+        hiBrier: null
+      }
+    };
+  }
 
   const meta = [
     { key: 'ret1', label: '종목 당일 등락률', unit: '%' },
