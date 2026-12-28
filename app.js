@@ -4041,6 +4041,9 @@ function renderHoldingsView() {
     return;
   }
 
+  if (!state.swingData && !state.swingLoading) {
+    fetchSwingData(false);
+  }
   const hd = state.holdingsData || {};
   const krAll = Array.isArray(hd.holdings) ? hd.holdings : [];
   const usAll = Array.isArray(hd.us_holdings) ? hd.us_holdings : [];
@@ -4247,24 +4250,115 @@ function renderHoldingsView() {
               · 본전까지 필요 상승률: <b>${simNeedPct >= 0 ? '+' : ''}${simNeedPct.toFixed(2)}%</b>
             </div>
           </div>` : ''}
+        ${renderSwingBadgeForHolding(code, avgP, false)}
       </div>`;
   };
 
   const swingByCode = { ...((state.swingData && state.swingData.by_code) || {}), ...((state.swingUsData && state.swingUsData.by_code) || {}) };
-  const renderSwingBadgeForHolding = (code) => {
-    const sw = swingByCode[String(code)];
-    if (!sw) return '';
-    const isExit = sw.status === 'EXIT';
-    const isBuy = sw.status === 'BUY';
-    const isHot = sw.status === 'OVERHEAT';
-    const bg = isExit ? (d ? '#7F1D1D' : '#FEE2E2') : (isBuy ? (d ? '#064E3B' : '#DCFCE7') : (isHot ? (d ? '#78350F' : '#FEF3C7') : subBg));
-    const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
-    const dlt = sw.score_delta !== null && sw.score_delta !== undefined ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
-    const extra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
-    return `<div class="mt-2 px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-black tabular" style="background:${bg}; color:${fg};">
-      <span>📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(sw.status_label)}${extra}</span>
-      <span class="opacity-80">60일선 ${sw.stop_ma60 ? sw.stop_ma60.toLocaleString() + '원' : '-'}</span>
-    </div>`;
+  const holdEvHistMap = mergeEventHistoryMaps(state.swingData && state.swingData.event_history, state.swingUsData && state.swingUsData.event_history);
+  const holdHiddenEvs = loadHiddenEventIds();
+  const holdEventsByCode = {};
+  {
+    const allEvs = [
+      ...(Array.isArray(state.eventsData && state.eventsData.events) ? state.eventsData.events : []),
+      ...loadUserEvents(),
+    ];
+    allEvs.forEach(ev => {
+      if (!ev || holdHiddenEvs.has(String(ev.id || ''))) return;
+      const dd = calcDDay(ev.event_date);
+      if (dd === null || dd < 0 || dd > 60) return;
+      (Array.isArray(ev.stocks) ? ev.stocks : []).forEach(st => {
+        const cd = String((st && st.code) || '').trim().toUpperCase();
+        if (!cd) return;
+        if (!holdEventsByCode[cd]) holdEventsByCode[cd] = [];
+        if (!holdEventsByCode[cd].some(x => String(x.ev.id) === String(ev.id))) {
+          holdEventsByCode[cd].push({ ev, dDay: dd });
+        }
+      });
+    });
+    Object.values(holdEventsByCode).forEach(arr => arr.sort((a, b) => a.dDay - b.dDay));
+  }
+
+  const renderSwingBadgeForHolding = (code, avgP = 0, isUs = false) => {
+    const cdKey = String(code || '').trim().toUpperCase();
+    const sw = swingByCode[cdKey] || swingByCode[String(code)] || null;
+    const relEvs = holdEventsByCode[cdKey] || [];
+    if (!sw && !relEvs.length) return '';
+
+    let outHtml = '';
+    if (sw) {
+      const isExit = sw.status === 'EXIT';
+      const isBuy = sw.status === 'BUY';
+      const isHot = sw.status === 'OVERHEAT';
+      const bg = isExit ? (d ? '#7F1D1D' : '#FEE2E2') : (isBuy ? (d ? '#064E3B' : '#DCFCE7') : (isHot ? (d ? '#78350F' : '#FEF3C7') : subBg));
+      const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
+      const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
+      const extra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
+
+      const curPx = Number(sw.price || 0);
+      const stopPx = Number(sw.stop_ma60 || 0);
+      let tp1Px = Number(sw.tp1_price || 0);
+      let tp1Note = sw.tp1_note || '';
+      if (!(tp1Px > curPx) && curPx > 0) {
+        const riskP = (stopPx > 0 && stopPx < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stopPx) / curPx) * 100)) : 7.0;
+        const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
+        const dd52 = Number((sw.metrics && sw.metrics.dd52_pct));
+        const hi52 = (Number.isFinite(dd52) && dd52 > -90) ? (curPx / (1 + dd52 / 100)) : 0;
+        if (hi52 >= curPx * 1.07 && hi52 <= tp2r * 1.03) {
+          tp1Px = isUs ? Number(hi52.toFixed(2)) : Math.round(hi52 / 100) * 100;
+          tp1Note = '52주 고점';
+        } else {
+          tp1Px = isUs ? Number(tp2r.toFixed(2)) : Math.round(tp2r / 100) * 100;
+          tp1Note = '손익비 2R';
+        }
+      }
+      const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `평단 ${(((tp1Px / avgP) - 1) * 100) >= 0 ? '+' : ''}${(((tp1Px / avgP) - 1) * 100).toFixed(1)}%` : (tp1Note || '50% 익절');
+      const slPnlTxt = (avgP > 0 && stopPx > 0) ? `평단 ${(((stopPx / avgP) - 1) * 100) >= 0 ? '+' : ''}${(((stopPx / avgP) - 1) * 100).toFixed(1)}%` : '종가 이탈';
+
+      outHtml += `
+        <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
+          <div class="px-2 py-1 rounded-lg flex items-center justify-between gap-2 text-[10.5px] font-black" style="background:${bg}; color:${fg};">
+            <span class="truncate">📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(sw.status_label)}${extra}</span>
+            <span class="text-[9.5px] opacity-75 shrink-0">${escHoldHtml(tp1Note || '4~12주')}</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-[10px]">
+            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+              <div class="text-[9px] font-bold opacity-60">20일선 추가매수</div>
+              <div class="font-black mt-0.5 leading-tight">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>
+            </div>
+            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+              <div class="text-[9px] font-bold opacity-60">1차 익절(50%)</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FB7185' : '#DC2626'};">${tp1Px > 0 ? fmtSwingPx(tp1Px, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(tpPnlTxt)}</div>
+            </div>
+            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+              <div class="text-[9px] font-bold opacity-60">60일선 손절</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#60A5FA' : '#2563EB'};">${stopPx > 0 ? fmtSwingPx(stopPx, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(slPnlTxt)}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (relEvs.length) {
+      outHtml += relEvs.slice(0, 2).map(({ ev, dDay }) => {
+        const dLbl = dDay === 0 ? 'D-Day' : `D-${dDay}`;
+        const evExit = buildEventExitGuide(ev, dDay, holdEvHistMap[String(ev.id)], []);
+        const hiBorder = evExit.inSellWindow ? (d ? 'rgba(251,113,133,0.55)' : '#FDA4AF') : borderCol;
+        const hiBg = evExit.inSellWindow ? (d ? 'rgba(244,63,94,0.12)' : '#FFF1F2') : subBg;
+        const tagCol = evExit.tone === 'warn' ? (d ? '#FCD34D' : '#B45309') : (evExit.tone === 'good' ? (d ? '#6EE7B7' : '#047857') : c.text);
+        return `
+          <div class="mt-2 rounded-2xl p-2.5 space-y-1 text-[10.5px] leading-relaxed" style="background:${hiBg}; border:1px solid ${hiBorder};">
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
+              <span class="font-black truncate">🗓 ${escHoldHtml(ev.title)} <span class="opacity-70 tabular">(${dLbl} · ${escHoldHtml(String(ev.event_date || '').slice(5))})</span></span>
+              ${evExit.inSellWindow ? `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-black" style="background:${d ? 'rgba(244,63,94,0.25)' : '#FFE4E6'}; color:${d ? '#FDA4AF' : '#BE123C'};">🔔 매도 창구</span>` : (evExit.winTxt ? `<span class="text-[9.5px] font-black tabular opacity-80" style="color:${tagCol};">창구 ${escHoldHtml(evExit.winTxt)}</span>` : '')}
+            </div>
+            <div class="text-[10px] font-bold opacity-85" style="color:${tagCol};">${escHoldHtml(evExit.patternTxt)}</div>
+            <div class="text-[10px] font-bold">→ ${escHoldHtml(evExit.actionTxt)}</div>
+          </div>`;
+      }).join('');
+    }
+    return outHtml;
   };
 
   // 장기보유 카드 렌더러
@@ -4296,7 +4390,7 @@ function renderHoldingsView() {
           <button data-jump-stock="${code}" class="flex-1 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">📊 정밀분석 →</button>
           <button data-toggle-lt="${code}" class="px-3 py-1.5 rounded-xl text-[10.5px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">⚡ 단타로 복귀</button>
         </div>
-        ${renderSwingBadgeForHolding(code)}
+        ${renderSwingBadgeForHolding(code, avgP, false)}
       </div>`;
   };
 
@@ -4313,18 +4407,21 @@ function renderHoldingsView() {
     const pCol = pnlPct > 0 ? (d ? '#FB7185' : '#DC2626') : (pnlPct < 0 ? (d ? '#60A5FA' : '#2563EB') : c.text);
 
     return `
-      <div class="rounded-[20px] p-3.5 flex items-center justify-between gap-2" style="background:${cardBg}; border:1px solid ${borderCol};">
-        <div class="min-w-0">
-          <div class="text-[13.5px] font-black truncate">${mark} ${ticker} <span class="text-[11px] font-bold opacity-60">${name}</span></div>
-          <div class="text-[11px] font-semibold opacity-70 tabular">${qty}주 · 평단 $${avgP.toFixed(2)} · 현재 $${curP.toFixed(2)}</div>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="text-right">
-            <div class="text-[13.5px] font-black tabular" style="color:${pCol};">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%</div>
-            <div class="text-[10.5px] font-bold tabular opacity-70">${pnlUsd >= 0 ? '+' : ''}$${pnlUsd.toFixed(1)}</div>
+      <div class="rounded-[20px] p-3.5 space-y-1.5" style="background:${cardBg}; border:1px solid ${borderCol};">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[13.5px] font-black truncate">${mark} ${ticker} <span class="text-[11px] font-bold opacity-60">${name}</span></div>
+            <div class="text-[11px] font-semibold opacity-70 tabular">${qty}주 · 평단 $${avgP.toFixed(2)} · 현재 $${curP.toFixed(2)}</div>
           </div>
-          <button data-jump-stock="${ticker}" class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">분석 →</button>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right">
+              <div class="text-[13.5px] font-black tabular" style="color:${pCol};">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%</div>
+              <div class="text-[10.5px] font-bold tabular opacity-70">${pnlUsd >= 0 ? '+' : ''}$${pnlUsd.toFixed(1)}</div>
+            </div>
+            <button data-jump-stock="${ticker}" class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">분석 →</button>
+          </div>
         </div>
+        ${renderSwingBadgeForHolding(h.code, avgP, true)}
       </div>`;
   };
 
@@ -4584,10 +4681,24 @@ function mergeEventHistoryMaps(krMap, usMap) {
         const yr = Number(row.year);
         const cur = byYr.get(yr);
         const tc = Number(row.total_cnt || 0);
+        const hasPost = row.post_ret_pct !== null && row.post_ret_pct !== undefined && Number.isFinite(Number(row.post_ret_pct));
         if (!cur) {
-          byYr.set(yr, { year: yr, date: row.date || '', sumRet: Number(row.avg_ret_pct || 0) * tc, win_cnt: Number(row.win_cnt || 0), total_cnt: tc, window: row.window || '' });
+          byYr.set(yr, {
+            year: yr,
+            date: row.date || '',
+            sumRet: Number(row.avg_ret_pct || 0) * tc,
+            sumPost: hasPost ? Number(row.post_ret_pct) * tc : 0,
+            postCnt: hasPost ? tc : 0,
+            win_cnt: Number(row.win_cnt || 0),
+            total_cnt: tc,
+            window: row.window || ''
+          });
         } else {
           cur.sumRet += Number(row.avg_ret_pct || 0) * tc;
+          if (hasPost) {
+            cur.sumPost += Number(row.post_ret_pct) * tc;
+            cur.postCnt += tc;
+          }
           cur.win_cnt += Number(row.win_cnt || 0);
           cur.total_cnt += tc;
         }
@@ -4600,6 +4711,7 @@ function mergeEventHistoryMaps(krMap, usMap) {
           year: x.year,
           date: x.date,
           avg_ret_pct: Number((x.sumRet / x.total_cnt).toFixed(2)),
+          post_ret_pct: x.postCnt > 0 ? Number((x.sumPost / x.postCnt).toFixed(2)) : null,
           win_cnt: x.win_cnt,
           total_cnt: x.total_cnt,
           window: x.window,
@@ -4608,9 +4720,18 @@ function mergeEventHistoryMaps(krMap, usMap) {
         const ws = yearly.map((_, idx) => (idx < weightsTpl.length ? weightsTpl[idx] : 0.15));
         const wSum = ws.reduce((p, q) => p + q, 0);
         const wAvg = Number((yearly.reduce((acc, y, idx) => acc + y.avg_ret_pct * ws[idx], 0) / wSum).toFixed(2));
+        const postPairs = yearly.map((y, idx) => (y.post_ret_pct !== null ? [y.post_ret_pct, ws[idx]] : null)).filter(Boolean);
+        const postWAvg = postPairs.length
+          ? Number((postPairs.reduce((acc, [r, w]) => acc + r * w, 0) / postPairs.reduce((acc, [, w]) => acc + w, 0)).toFixed(2))
+          : ((a && a.post_avg_ret_pct !== undefined) ? a.post_avg_ret_pct : (b && b.post_avg_ret_pct !== undefined ? b.post_avg_ret_pct : null));
+        const postYWin = postPairs.length
+          ? yearly.filter(y => y.post_ret_pct !== null && y.post_ret_pct > 0).length
+          : Number((a && a.post_years_win) || (b && b.post_years_win) || 0);
         out[k] = {
           is_recurring: Boolean(a?.is_recurring || b?.is_recurring),
           avg_ret_pct: wAvg,
+          post_avg_ret_pct: postWAvg,
+          post_years_win: postYWin,
           win_cnt: yearly[0].win_cnt,
           total_cnt: yearly[0].total_cnt,
           years_cnt: yearly.length,
@@ -4740,13 +4861,13 @@ function buildEventExitGuide(ev, dDay, histStat, rankedUp) {
 
   if (Number.isFinite(postRaw)) {
     const statLbl = yCnt >= 2 ? `${yCnt}년 가중 ${fmtSigned(postRaw, '%')} (${postWin}/${yCnt}년 상승)` : fmtSigned(postRaw, '%');
-    if (postRaw <= -1.5) {
+    if (postRaw <= -1.5 || (yCnt >= 3 && postWin === 0 && postRaw < 0)) {
       tone = 'warn';
       patternTxt = `과거 개막 후 셀온 우세 (D-3→D+5 ${statLbl})`;
       actionTxt = winTxt
         ? `${winTxt} 사이 70~100% 수익 확정 우선 · 개막일 추격·장기 보유 비추`
         : 'D-3~D-1 사이 70~100% 수익 확정 우선 · 개막일 셀온 주의';
-    } else if (postRaw >= 1.5) {
+    } else if (postRaw >= 1.5 || (yCnt >= 3 && postWin === yCnt && postRaw > 0)) {
       tone = 'good';
       patternTxt = `과거 행사 후 추세 지속 (D-3→D+5 ${statLbl})`;
       actionTxt = winTxt
