@@ -450,6 +450,21 @@ def compute_us_swing_score(
     add_hi = round((ma20 or cur) * (1.0 + hi_buf / 100.0), 2)
     stop60 = round((ma60 or cur) * (1.0 - stop_buf / 100.0), 2)
 
+    # 1차 분할 익절가 (50% 수익 확정): 직전 52주 고점 저항 vs 손익비 2R (잔여 50%는 20일선 트레일링)
+    risk_pct = ((cur - stop60) / cur) * 100.0 if (cur > 0 and stop60 < cur) else (atr14_pct * 2.5)
+    risk_pct = max(4.5, min(14.0, risk_pct))
+    tp_2r_raw = cur * (1.0 + max(9.0, min(28.0, risk_pct * 2.0)) / 100.0)
+    hi52_px = (cur / (1.0 + dd52 / 100.0)) if (dd52 is not None and dd52 > -90.0) else 0.0
+    if hi52_px >= cur * 1.07 and hi52_px <= tp_2r_raw * 1.03:
+        tp1_price = round(hi52_px, 2)
+        tp1_note = "52주 고점 저항"
+    else:
+        tp1_price = round(tp_2r_raw, 2)
+        tp1_note = "손익비 2R"
+    if tp1_price <= cur:
+        tp1_price = round(cur * 1.10, 2)
+    tp1_pct = round(((tp1_price / cur) - 1.0) * 100.0, 1) if cur > 0 else 0.0
+
     return {
         "code": ticker,
         "name": name,
@@ -466,6 +481,9 @@ def compute_us_swing_score(
         "exit_reason": exit_reason,
         "add_buy_lo": add_lo,
         "add_buy_hi": add_hi,
+        "tp1_price": tp1_price,
+        "tp1_pct": tp1_pct,
+        "tp1_note": tp1_note,
         "stop_ma60": stop60,
         "breakdown": {
             "trend": round(trend_pts, 1),

@@ -452,6 +452,22 @@ def compute_swing_score(
         add_hi = krx_round(add_lo + krx_tick(add_lo), "up")
     stop_ma60 = krx_round(ma60 * (1.0 - stop_buf / 100.0), "down")
 
+    # 1차 분할 익절가 (50% 수익 확정): 직전 52주 고점 저항 vs 손익비 2R (잔여 50%는 20일선 종가 이탈 트레일링)
+    risk_pct = ((cur - stop_ma60) / cur) * 100.0 if (cur > 0 and stop_ma60 < cur) else (atr14_pct * 2.5)
+    risk_pct = max(4.5, min(14.0, risk_pct))
+    tp_2r_raw = cur * (1.0 + max(9.0, min(28.0, risk_pct * 2.0)) / 100.0)
+    dd52_val = hi_res.get("dd52_pct")
+    hi52_px = (cur / (1.0 + dd52_val / 100.0)) if (dd52_val is not None and dd52_val > -90.0) else 0.0
+    if hi52_px >= cur * 1.07 and hi52_px <= tp_2r_raw * 1.03:
+        tp1_price = krx_round(hi52_px, "down")
+        tp1_note = "52주 고점 저항"
+    else:
+        tp1_price = krx_round(tp_2r_raw, "up")
+        tp1_note = "손익비 2R"
+    if tp1_price <= cur:
+        tp1_price = krx_round(cur * 1.10, "up")
+    tp1_pct = round(((tp1_price / cur) - 1.0) * 100.0, 1) if cur > 0 else 0.0
+
     return {
         "code": code,
         "name": name,
@@ -469,6 +485,9 @@ def compute_swing_score(
         "quiet_accum_vol": quiet_accum_vol,
         "add_buy_lo": add_lo,
         "add_buy_hi": add_hi,
+        "tp1_price": tp1_price,
+        "tp1_pct": tp1_pct,
+        "tp1_note": tp1_note,
         "stop_ma60": stop_ma60,
         "breakdown": {
             "trend": t_res["score"],

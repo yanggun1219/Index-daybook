@@ -5112,6 +5112,28 @@ function renderSwingView() {
             ? `<span>20일매집비 ${Number(mt.vol_ratio_20d || 0).toFixed(2)}x (상승 ${mt.up_days_20d || 0}/20일)</span>`
             : `<span>20일수급 ${mt.flow_pos_days || 0}/${mt.flow_days || 0}일 (${fmtSigned(mt.flow_net_eok, '억')})</span>`;
 
+          const curPx = Number(it.price || 0);
+          const stopPx = Number(it.stop_ma60 || 0);
+          let tp1Px = Number(it.tp1_price || 0);
+          let tp1Pct = (it.tp1_pct !== null && it.tp1_pct !== undefined) ? Number(it.tp1_pct) : NaN;
+          let tp1Note = it.tp1_note || '';
+          if (!(tp1Px > curPx) && curPx > 0) {
+            const riskP = (stopPx > 0 && stopPx < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stopPx) / curPx) * 100)) : 7.0;
+            const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
+            const dd52 = Number(mt.dd52_pct);
+            const hi52 = (Number.isFinite(dd52) && dd52 > -90) ? (curPx / (1 + dd52 / 100)) : 0;
+            if (hi52 >= curPx * 1.07 && hi52 <= tp2r * 1.03) {
+              tp1Px = isUs ? Number(hi52.toFixed(2)) : Math.round(hi52 / 100) * 100;
+              tp1Note = '52주 고점 저항';
+            } else {
+              tp1Px = isUs ? Number(tp2r.toFixed(2)) : Math.round(tp2r / 100) * 100;
+              tp1Note = '손익비 2R';
+            }
+            tp1Pct = Number((((tp1Px / curPx) - 1) * 100).toFixed(1));
+          }
+          const tp1PctTxt = Number.isFinite(tp1Pct) ? ` (+${tp1Pct.toFixed(1)}%)` : '';
+          const tp1Sub = tp1Note ? `${tp1Note} · 잔여 20일선` : '잔여 20일선 트레일링';
+
           return `<div class="rounded-[24px] p-4 space-y-2.5 tabular" style="${cardStyle}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -5156,14 +5178,20 @@ function renderSwingView() {
               ${mt.op_yoy_pct !== null && mt.op_yoy_pct !== undefined ? `<span>영업이익 ${fmtSigned(mt.op_yoy_pct, '%')}</span>` : ''}
               ${mt.fwd_per ? `<span>PER ${mt.fwd_per}배</span>` : ''}
             </div>
-            <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
               <div class="p-2 rounded-xl" style="${tileStyle}">
-                <div class="text-[9.5px] font-bold opacity-60">20일선 눌림 추가매수</div>
-                <div class="font-black mt-0.5">${fmtSwingPx(it.add_buy_lo, isUs)} ~ ${fmtSwingPx(it.add_buy_hi, isUs)}</div>
+                <div class="text-[9px] font-bold opacity-60">20일선 눌림 매수</div>
+                <div class="font-black mt-0.5 leading-snug">${fmtSwingPx(it.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(it.add_buy_hi, isUs)}</div>
               </div>
               <div class="p-2 rounded-xl" style="${tileStyle}">
-                <div class="text-[9.5px] font-bold opacity-60">60일선 이탈 기준</div>
-                <div class="font-black mt-0.5" style="color:${c.down}">${fmtSwingPx(it.stop_ma60, isUs)}</div>
+                <div class="text-[9px] font-bold opacity-60">1차 분할 익절(50%)</div>
+                <div class="font-black mt-0.5 leading-snug" style="color:${c.up}">${fmtSwingPx(tp1Px, isUs)}<span class="text-[9.5px]">${tp1PctTxt}</span></div>
+                <div class="text-[8.5px] font-bold opacity-55 mt-0.5 truncate">${escHoldHtml(tp1Sub)}</div>
+              </div>
+              <div class="p-2 rounded-xl" style="${tileStyle}">
+                <div class="text-[9px] font-bold opacity-60">60일선 이탈 손절</div>
+                <div class="font-black mt-0.5 leading-snug" style="color:${c.down}">${fmtSwingPx(it.stop_ma60, isUs)}</div>
+                <div class="text-[8.5px] font-bold opacity-55 mt-0.5">종가 이탈 시 정리</div>
               </div>
             </div>
             <div class="flex justify-end">
