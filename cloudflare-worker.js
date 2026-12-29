@@ -2338,12 +2338,31 @@ async function handleAiBriefRequest(request, env, headers) {
   else if (mins >= 870 && mins < 935) timeContext = '장 마감 구간 (14:30~15:30) — 오늘 왜 오르고 빠졌는지 마감 요약 및 종가베팅 판단 중심';
   else if (mins >= 935 && mins < 1200) timeContext = 'NXT 애프터장 구간 (15:30~20:00) — 오늘 장 마감 원인 요약 및 개별종목 20시 종가베팅 판단 중심';
 
+  const isAuditMode = payload.mode === 'audit';
+  const isScoutMode = payload.mode === 'github_scout';
+  const maxNews = isScoutMode ? 20 : 7;
   const newsLines = Array.isArray(payload.news) && payload.news.length
-    ? payload.news.slice(0, 7).map((n, i) => `${i + 1}. ${n.title} (${n.source || ''})`).join('\n')
+    ? payload.news.slice(0, maxNews).map((n, i) => `${i + 1}. ${n.title} (${n.source || ''})`).join('\n')
     : '전달된 최신 뉴스 없음';
 
-  const isAuditMode = payload.mode === 'audit';
-  const prompt = isAuditMode ? [
+  const prompt = isScoutMode ? [
+    `당신은 한국/미국 주식 자동 분석 웹앱·텔레그램 알림 시스템 '지수 관측소'의 수석 아키텍트입니다.`,
+    `아래 GitHub 오픈소스 후보 목록만 근거로 삼아, 현재 시스템과 중복되지 않고 실제 투자·운용에 가장 큰 도움이 될 **TOP 3**만 엄선해 한국어 월간 리포트를 작성하세요. 목록에 없는 저장소나 URL은 절대 지어내지 마세요.`,
+    ``,
+    `[현재 지수 관측소 보유 기능 (중복 추천 금지)]`,
+    `${payload.contextLine || '-'}`,
+    ``,
+    `[GitHub 오픈소스 후보 목록]`,
+    newsLines,
+    ``,
+    `아래 형식으로 정확히 3개만 간결하게 작성하세요 (서론·인사말·면책문구 생략, 마크다운 별표 남용 금지):`,
+    `1) 저장소명 (★별점) · URL`,
+    `• 요약: 어떤 도구/아이디어인지 비개발자도 이해하게 1~2문장`,
+    `• 적용 시 효용: 지수 관측소에 붙였을 때 알림 정확도·수익성·리스크 방어·편의성 중 무엇이 어떻게 좋아지는지 구체적 1~2문장`,
+    `• 난이도·비용: [낮음/보통/높음] · 무료 여부 및 서버 부담도 한 줄`,
+    ``,
+    `(2번, 3번도 동일 형식으로 작성)`
+  ].join('\n') : isAuditMode ? [
     `당신은 '지수 관측소' 자동매매 보조 시스템의 신뢰성 검수 엔지니어입니다. 아래 일일 점검 데이터만 근거로 삼아 과장·추측 없이 간결한 한국어 시스템 점검 요약을 작성하세요.`,
     ``,
     `[점검 시각] ${kst.stamp} KST`,
@@ -2387,10 +2406,10 @@ async function handleAiBriefRequest(request, env, headers) {
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.35,
-            maxOutputTokens: 520
+            maxOutputTokens: isScoutMode ? 1200 : 640
           }
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(isScoutMode ? 22000 : 12000)
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
