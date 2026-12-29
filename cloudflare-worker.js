@@ -2340,12 +2340,26 @@ async function handleAiBriefRequest(request, env, headers) {
 
   const isAuditMode = payload.mode === 'audit';
   const isScoutMode = payload.mode === 'github_scout';
+  const isSecMode = payload.mode === 'sec_brief';
   const maxNews = isScoutMode ? 20 : 7;
   const newsLines = Array.isArray(payload.news) && payload.news.length
     ? payload.news.slice(0, maxNews).map((n, i) => `${i + 1}. ${n.title} (${n.source || ''})`).join('\n')
     : '전달된 최신 뉴스 없음';
 
-  const prompt = isScoutMode ? [
+  const prompt = isSecMode ? [
+    `당신은 미국 주식 장기보유 투자자를 돕는 SEC 공시 전문 애널리스트입니다.`,
+    `아래 미국 SEC 공시 정보와 원문 발췌만 근거로 삼아, 사실에 없는 내용은 절대 지어내지 말고 비전문가도 이해하기 쉽게 간결한 한국어 요약을 작성하세요.`,
+    ``,
+    `[종목 및 보유 정보] ${payload.name || '-'}`,
+    `[공시 개요] ${payload.contextLine || '-'}`,
+    `[공시 원문 발췌]`,
+    newsLines,
+    ``,
+    `아래 3개 항목만 각각 1~2문장으로 간결하게 답하세요 (서론·인사말·면책문구 생략, 마크다운 별표 남용 금지):`,
+    `• 판정: [▲ 호재 / ▼ 악재·주의 / — 중립] 핵심 이유 한 줄`,
+    `• 핵심 내용: 이번 공시에서 투자자가 알아야 할 핵심 팩트 1~2문장`,
+    `• 장기보유 대응: [홀딩 유지 / 추이 관찰 / 비중 축소·위험 점검] 중 하나와 구체적 이유`
+  ].join('\n') : isScoutMode ? [
     `당신은 한국/미국 주식 자동 분석 웹앱·텔레그램 알림 시스템 '지수 관측소'의 수석 아키텍트입니다.`,
     `아래 GitHub 오픈소스 후보 목록만 근거로 삼아, 현재 시스템과 중복되지 않고 **가볍게 부품처럼 붙여서 바로 효용을 낼 수 있는 TOP 3(쓸만한 게 적으면 1~2개만)**를 엄선해 한국어 월간 리포트를 작성하세요. 목록에 없는 저장소나 URL은 절대 지어내지 마세요.`,
     `[엄격한 제외 기준] 무거운 대형 백테스팅/자동주문 봇 프레임워크, C++/엔진 교체형, 코인·암호화폐 중심 도구, 중국 A주 전용, 단순 강의·튜토리얼은 절대 추천하지 마세요.`,
@@ -2409,7 +2423,7 @@ async function handleAiBriefRequest(request, env, headers) {
             maxOutputTokens: isScoutMode ? 1200 : 640
           }
         }),
-        signal: AbortSignal.timeout(isScoutMode ? 22000 : 12000)
+        signal: AbortSignal.timeout((isScoutMode || isSecMode) ? 22000 : 12000)
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
