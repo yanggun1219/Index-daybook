@@ -4780,46 +4780,59 @@ function renderHoldingsView() {
         return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
       };
 
-      if (avgP > 0 && stop60 > avgP * 1.005) {
-        // 60일선이 내 평단가 위 = 손절이 아니라 수익 보전(이익보호) 구간
-        slTitle = '60일선 이익보호';
+      if (avgP > 0 && curPx > stop60 && stop60 > avgP * 1.005) {
+        // 내 평단 < 60일선 < 현재가 = 실제 수익 구간에서 번 돈을 지키는 선
+        slTitle = '수익 지킴선';
         slPx = stop60;
         slColor = d ? '#FBBF24' : '#D97706';
-        slSub = `${pctFromAvg(slPx)} 확보`;
+        slSub = `${pctFromAvg(slPx)} · 60일선`;
       } else if (isLongTerm && !severeDanger) {
-        // 장기보유 + 진짜 위험 신호 없음 → 반드시 평단가 아래, 종목별 120일선·매물대·ATR 맞춤 장기 지지선
+        // 장기보유 + 진짜 위험 신호 없음 → 반드시 평단·현재가 아래, 종목별 120일선·매물대·ATR 맞춤 안심 기준선
         const ltBuf = Math.min(6.5, Math.max(1.8, atr14 * 0.9));
+        const refCap = (avgP > 0 && curPx > 0) ? Math.min(avgP, curPx) : (avgP || curPx);
         const ma120Sup = ma120 > 0 ? fmtR(ma120 * (1 - ltBuf / 100), 'down') : 0;
-        const pocSup = (pocPx > 0 && avgP > 0 && pocPx < avgP && pocPx >= avgP * 0.78)
+        const pocSup = (pocPx > 0 && refCap > 0 && pocPx < refCap && pocPx >= refCap * 0.78)
           ? fmtR(pocPx * (1 - Math.min(3.5, atr14 * 0.5) / 100), 'down') : 0;
-        const atrFloor = avgP > 0 ? fmtR(avgP * (1 - Math.min(15.0, Math.max(4.5, atr14 * 2.3)) / 100), 'down') : 0;
-        if (ma120Sup > 0 && (avgP <= 0 || ma120Sup < avgP)) {
+        const atrFloor = refCap > 0 ? fmtR(refCap * (1 - Math.min(15.0, Math.max(4.5, atr14 * 2.3)) / 100), 'down') : 0;
+        slTitle = '안심 기준선';
+        let basisLbl = '120일선';
+        if (ma120Sup > 0 && (refCap <= 0 || ma120Sup < refCap)) {
           slPx = ma120Sup;
-          slTitle = '장기 방어(120일)';
+          basisLbl = '120일선';
         } else if (pocSup > 0) {
           slPx = pocSup;
-          slTitle = '장기 방어(매물대)';
+          basisLbl = '매물대';
         } else if (atrFloor > 0) {
           slPx = atrFloor;
-          slTitle = '장기 방어(변동성)';
-        } else {
-          slTitle = '장기 방어선';
+          basisLbl = '변동성';
         }
         slColor = d ? '#93C5FD' : '#3B82F6';
-        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 유지` : '120일 지지';
+        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · ${basisLbl}` : `${basisLbl} 지지`;
       } else if (isLongTerm && severeDanger) {
-        // 장기보유 + 진짜 위험 신호(120일선 이탈 또는 점수 급락) → 종목 ATR 기반 경고 방어선
+        // 장기보유 + 진짜 위험 신호(120일선 이탈 또는 점수 급락) → 종목 ATR 기반 최종 손절 기준선
         const refPx = (curPx > 0 && avgP > 0) ? Math.min(curPx, avgP) : (curPx || avgP);
         const dangerBuf = Math.min(10.0, Math.max(3.5, atr14 * 1.6));
         slPx = refPx > 0 ? fmtR(refPx * (1 - dangerBuf / 100), 'down') : stop60;
-        slTitle = '⚠ 위험 방어선';
+        slTitle = '⚠ 손절 기준선';
         slColor = d ? '#FCA5A5' : '#DC2626';
-        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 비중축소` : '위험·비중축소';
+        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 종가이탈` : '종가 이탈';
       } else {
+        // 단타 카드에서도 60일선이 현재가 위에 있으면 종목 ATR 하단선으로 보정
+        if (curPx > 0 && (!(slPx > 0) || slPx >= curPx)) {
+          const refS = avgP > 0 ? Math.min(curPx, avgP) : curPx;
+          slPx = fmtR(refS * (1 - Math.min(9.0, Math.max(3.0, atr14 * 1.5)) / 100), 'down');
+          slTitle = '손절 기준선';
+        }
         slSub = avgP > 0 ? pctFromAvg(slPx) : '종가 이탈';
       }
 
       const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
+      const box1Html = (isLongTerm && severeDanger)
+        ? `<div class="text-[9px] font-bold opacity-60">추가매수</div>
+           <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FCA5A5' : '#DC2626'};">보류 권장</div>
+           <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">추세 회복 후</div>`
+        : `<div class="text-[9px] font-bold opacity-60">20일선 추가매수</div>
+           <div class="font-black mt-0.5 leading-tight">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>`;
 
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
@@ -4829,8 +4842,7 @@ function renderHoldingsView() {
           </div>
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">20일선 추가매수</div>
-              <div class="font-black mt-0.5 leading-tight">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>
+              ${box1Html}
             </div>
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
               <div class="text-[9px] font-bold opacity-60">${tpTitle}</div>
