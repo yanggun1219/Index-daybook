@@ -640,6 +640,159 @@ function getTvBarsForView() {
   return Array.from(map.values()).sort((a, b) => a.time.localeCompare(b.time));
 }
 
+// KB 보유종목 조회 + 스윙/장기 익절·방어선 공통 계산기 (트레이딩뷰 차트 ↔ 보유 카드 100% 일치)
+function findKbHoldingForCode(cd) {
+  const hd = state.holdingsData;
+  if (!hd) return null;
+  const key = String(cd || '').trim().toUpperCase();
+  if (!key) return null;
+  const ltSet = new Set(Array.isArray(hd.meta && hd.meta.long_term) ? hd.meta.long_term.map(x => String(x).trim().toUpperCase()) : []);
+  const krHit = (Array.isArray(hd.holdings) ? hd.holdings : []).find(h => String(h.code || '').trim().toUpperCase() === key);
+  if (krHit) {
+    return {
+      avgPrice: Number(krHit.avg_price || 0),
+      curPrice: Number(krHit.cur_price || krHit.avg_price || 0),
+      isUs: false,
+      isLongTerm: ltSet.has(key),
+    };
+  }
+  const usHit = (Array.isArray(hd.us_holdings) ? hd.us_holdings : []).find(h => String(h.code || '').trim().toUpperCase() === key);
+  if (usHit) {
+    return {
+      avgPrice: Number(usHit.avg_price || 0),
+      curPrice: Number(usHit.cur_price || usHit.avg_price || 0),
+      isUs: true,
+      isLongTerm: true,
+    };
+  }
+  return null;
+}
+
+function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLongTerm = false, isDark = false) {
+  const mt = (sw && sw.metrics) || {};
+  const curPx = liveCurP > 0 ? liveCurP : Number((sw && sw.price) || 0);
+  const ma20 = Number(mt.ma20 || 0);
+  const ma60 = Number(mt.ma60 || 0);
+  const ma120 = Number(mt.ma120 || 0);
+  const atr14 = Math.max(1.2, Math.min(6.5, Number(mt.atr14_pct || 2.8)));
+  const pocPx = Number((sw && sw.poc_price) || mt.poc_price || 0);
+  const scoreVal = Number(sw && sw.score);
+  const scoreDelta = Number((sw && sw.score_delta) || 0);
+  const fmtR = (v, mode) => isUs ? Number(v.toFixed(2)) : roundKrxJs(v, mode);
+
+  const below120 = ma120 > 0 && curPx > 0 && curPx < ma120;
+  const below60 = ma60 > 0 && curPx > 0 && curPx < ma60;
+  const scoreDrop = Number.isFinite(scoreDelta) && scoreDelta <= -15;
+  const scoreWeak = Number.isFinite(scoreVal) && scoreVal > 0 && scoreVal < 40;
+  const severeDanger = (below120 && below60) || scoreDrop || scoreWeak;
+
+  let effStatus = sw.status;
+  let effStatusLbl = sw.status_label;
+  let effExtra = sw.exit_reason ? ` · ${sw.exit_reason}` : '';
+  if (isLongTerm && effStatus === 'EXIT' && !severeDanger) {
+    effStatus = 'HOLD';
+    effStatusLbl = '● 단기 조정';
+    effExtra = ma120 > 0 ? ' · 120일선 지지' : ' · 추세 관찰';
+  } else if (isLongTerm && severeDanger) {
+    effStatus = 'EXIT';
+    effStatusLbl = '⚠ 위험 신호';
+    effExtra = below120 ? ' · 120일 장기선 이탈' : (scoreDrop ? ' · 점수 급락' : ' · 추세 약화');
+  }
+
+  const stop60 = Number(sw.stop_ma60 || 0);
+  let tp1Px = Number(sw.tp1_price || 0);
+  let tp1Note = String(sw.tp1_note || '').replace('손익비 2R', '위험대비 2배(2R)');
+  if (!(tp1Px > curPx) && curPx > 0) {
+    const riskP = (stop60 > 0 && stop60 < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stop60) / curPx) * 100)) : Math.max(5.0, atr14 * 2.5);
+    const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
+    const dd52 = Number(mt.dd52_pct);
+    const hi52 = (Number.isFinite(dd52) && dd52 > -90) ? (curPx / (1 + dd52 / 100)) : 0;
+    if (hi52 >= curPx * 1.07 && hi52 <= tp2r * 1.03) {
+      tp1Px = fmtR(hi52, 'down');
+      tp1Note = '52주 고점';
+    } else {
+      tp1Px = fmtR(tp2r, 'up');
+      tp1Note = '위험대비 2배(2R)';
+    }
+  }
+
+  let tpTitle = '1차 익절(50%)';
+  let tpShort = '1차익절';
+  if (isLongTerm && avgP > 0 && (!(tp1Px > avgP * 1.02))) {
+    const minGainPct = Math.min(9.0, Math.max(3.0, atr14 * 1.5));
+    const baseTarget = Math.max(ma20 > avgP * 1.02 ? ma20 : 0, avgP * (1 + minGainPct / 100));
+    tp1Px = fmtR(baseTarget, 'up');
+    tp1Note = '본전+약수익';
+    tpTitle = '약수익 탈출';
+    tpShort = '약수익탈출';
+  }
+
+  const pctFromAvg = (px) => {
+    if (!(avgP > 0 && px > 0)) return '';
+    const p = ((px / avgP) - 1) * 100;
+    return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
+  };
+
+  let slTitle = '60일선 손절';
+  let slShort = '60일손절';
+  let slPx = stop60;
+  let slColor = isDark ? '#60A5FA' : '#2563EB';
+  let slSub = '종가 이탈';
+
+  if (avgP > 0 && curPx > stop60 && stop60 > avgP * 1.005) {
+    slTitle = '수익 지킴선';
+    slShort = '수익지킴';
+    slPx = stop60;
+    slColor = isDark ? '#FBBF24' : '#D97706';
+    slSub = `${pctFromAvg(slPx)} · 60일선`;
+  } else if (isLongTerm && !severeDanger) {
+    const ltBuf = Math.min(6.5, Math.max(1.8, atr14 * 0.9));
+    const refCap = (avgP > 0 && curPx > 0) ? Math.min(avgP, curPx) : (avgP || curPx);
+    const ma120Sup = ma120 > 0 ? fmtR(ma120 * (1 - ltBuf / 100), 'down') : 0;
+    const pocSup = (pocPx > 0 && refCap > 0 && pocPx < refCap && pocPx >= refCap * 0.78)
+      ? fmtR(pocPx * (1 - Math.min(3.5, atr14 * 0.5) / 100), 'down') : 0;
+    const atrFloor = refCap > 0 ? fmtR(refCap * (1 - Math.min(15.0, Math.max(4.5, atr14 * 2.3)) / 100), 'down') : 0;
+    slTitle = '안심 기준선';
+    slShort = '안심기준';
+    let basisLbl = '120일선';
+    if (ma120Sup > 0 && (refCap <= 0 || ma120Sup < refCap)) {
+      slPx = ma120Sup;
+      basisLbl = '120일선';
+    } else if (pocSup > 0) {
+      slPx = pocSup;
+      basisLbl = '매물대';
+    } else if (atrFloor > 0) {
+      slPx = atrFloor;
+      basisLbl = '변동성';
+    }
+    slColor = isDark ? '#93C5FD' : '#3B82F6';
+    slSub = avgP > 0 ? `${pctFromAvg(slPx)} · ${basisLbl}` : `${basisLbl} 지지`;
+  } else if (isLongTerm && severeDanger) {
+    const refPx = (curPx > 0 && avgP > 0) ? Math.min(curPx, avgP) : (curPx || avgP);
+    const dangerBuf = Math.min(10.0, Math.max(3.5, atr14 * 1.6));
+    slPx = refPx > 0 ? fmtR(refPx * (1 - dangerBuf / 100), 'down') : stop60;
+    slTitle = '⚠ 손절 기준선';
+    slShort = '손절기준';
+    slColor = isDark ? '#FCA5A5' : '#DC2626';
+    slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 종가이탈` : '종가 이탈';
+  } else {
+    if (curPx > 0 && (!(slPx > 0) || slPx >= curPx)) {
+      const refS = avgP > 0 ? Math.min(curPx, avgP) : curPx;
+      slPx = fmtR(refS * (1 - Math.min(9.0, Math.max(3.0, atr14 * 1.5)) / 100), 'down');
+      slTitle = '손절 기준선';
+      slShort = '손절기준';
+    }
+    slSub = avgP > 0 ? pctFromAvg(slPx) : '종가 이탈';
+  }
+
+  const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
+  return {
+    effStatus, effStatusLbl, effExtra, severeDanger,
+    tp1Px, tp1Note, tpTitle, tpShort, tpPnlTxt,
+    slPx, slTitle, slShort, slColor, slSub, pocPx,
+  };
+}
+
 function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
   const wrap = document.getElementById('tv-chart-wrap');
   const svg = document.getElementById('main-chart-svg');
@@ -746,28 +899,39 @@ function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
   }
   const snapChart = getCurrentAssetSnapshot();
   const openPosChart = getOpenPositionSummary(snapChart.key, Number.isFinite(curPrice) ? curPrice : snapChart.price);
+  let drawnAvgPrice = 0;
   if (openPosChart && Number.isFinite(openPosChart.avgPrice) && openPosChart.avgPrice > 0) {
-    addLine(openPosChart.avgPrice, '#F59E0B', '내 평단', 2);
+    drawnAvgPrice = openPosChart.avgPrice;
+    addLine(drawnAvgPrice, '#F59E0B', '내 평단', 2);
     legendItems.push(`<span style="color:#F59E0B">┄ 내 평단</span>`);
   }
-  // 선물밴드 매수/매도 중간선 또는 스윙 1차 익절/60일선 손절선 표시
+  // 보유 카드와 동일한 공식(computeSwingActionPlan)으로 평단·익절·손절/안심선·매물대 표시
   if (state.tab === 'STOCK' && state.stockPayload) {
     const cd = String(state.stockPayload.symbol || '').split('.')[0].toUpperCase();
+    const isUsStock = state.stockPayload.currency && state.stockPayload.currency !== 'KRW';
+    const kbHold = findKbHoldingForCode(cd);
+    const effAvg = (kbHold && kbHold.avgPrice > 0) ? kbHold.avgPrice : drawnAvgPrice;
+    if (kbHold && kbHold.avgPrice > 0 && !(drawnAvgPrice > 0)) {
+      addLine(kbHold.avgPrice, '#F59E0B', '내 평단', 2);
+      legendItems.push(`<span style="color:#F59E0B">┄ 내 평단 ${fmtNum(kbHold.avgPrice, dec)}</span>`);
+    }
     const sw = (state.swingData && state.swingData.by_code && state.swingData.by_code[cd])
       || (state.swingUsData && state.swingUsData.by_code && state.swingUsData.by_code[cd])
       || (state.holdingsLiveSwing && state.holdingsLiveSwing[cd] && !state.holdingsLiveSwing[cd].unavailable ? state.holdingsLiveSwing[cd] : null);
     if (sw) {
-      if (Number(sw.tp1_price) > 0) {
-        addLine(Number(sw.tp1_price), c.up, '1차익절', 2);
-        legendItems.push(`<span style="color:${c.up}">┄ 1차익절 ${fmtNum(sw.tp1_price, dec)}</span>`);
+      const refLiveP = (kbHold && kbHold.curPrice > 0) ? kbHold.curPrice : (Number.isFinite(curPrice) && curPrice > 0 ? curPrice : Number(sw.price || 0));
+      const plan = computeSwingActionPlan(sw, effAvg, refLiveP, isUsStock, Boolean(kbHold && kbHold.isLongTerm), d);
+      if (plan.tp1Px > 0) {
+        addLine(plan.tp1Px, c.up, plan.tpShort, 2);
+        legendItems.push(`<span style="color:${c.up}">┄ ${plan.tpShort} ${fmtNum(plan.tp1Px, dec)}</span>`);
       }
-      if (Number(sw.stop_ma60) > 0) {
-        addLine(Number(sw.stop_ma60), c.down, '60일손절', 2);
-        legendItems.push(`<span style="color:${c.down}">┄ 60일손절 ${fmtNum(sw.stop_ma60, dec)}</span>`);
+      if (plan.slPx > 0) {
+        addLine(plan.slPx, plan.slColor, plan.slShort, 2);
+        legendItems.push(`<span style="color:${plan.slColor}">┄ ${plan.slShort} ${fmtNum(plan.slPx, dec)}</span>`);
       }
-      if (Number(sw.poc_price) > 0) {
-        addLine(Number(sw.poc_price), '#10B981', `매물대(${sw.poc_role || 'POC'})`, 3);
-        legendItems.push(`<span style="color:#10B981">┈ 매물대 ${fmtNum(sw.poc_price, dec)}</span>`);
+      if (plan.pocPx > 0) {
+        addLine(plan.pocPx, '#10B981', `매물대(${sw.poc_role || 'POC'})`, 3);
+        legendItems.push(`<span style="color:#10B981">┈ 매물대 ${fmtNum(plan.pocPx, dec)}</span>`);
       }
     }
   }
@@ -4440,9 +4604,16 @@ function renderHoldingsView() {
   const updatedAt = hd.updated_at || '미상';
   const updatedTs = Number(hd.updated_ts || 0);
   const ageMin = updatedTs ? Math.floor((Date.now() / 1000 - updatedTs) / 60) : 999;
+  const _kstH = new Date(Date.now() + 9 * 3600000);
+  const _kstDow = _kstH.getUTCDay();
+  const _kstMins = _kstH.getUTCHours() * 60 + _kstH.getUTCMinutes();
+  const _inSyncWindow = (_kstDow >= 1 && _kstDow <= 5) && (_kstMins >= 480 && _kstMins <= 1210);
+  const _hmOnly = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(updatedAt) ? updatedAt.slice(11, 16) : '';
   const syncBadge = ageMin <= 15
     ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? '#064E3B' : '#DCFCE7'}; color:${d ? '#6EE7B7' : '#166534'};">● 정상</span>`
-    : `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? '#7C2D12' : '#FFEDD5'}; color:${d ? '#FDBA74' : '#9A3412'};">▼ ${ageMin}분 전</span>`;
+    : (!_inSyncWindow
+      ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${subBg}; color:${d ? '#CBD5E1' : '#475569'}; border:1px solid ${borderCol};">🌙 장마감 기준${_hmOnly ? ' (' + _hmOnly + ')' : ''}</span>`
+      : `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? '#7C2D12' : '#FFEDD5'}; color:${d ? '#FDBA74' : '#9A3412'};">▼ ${ageMin}분 전</span>`);
 
   // 총괄 집계 (국내)
   let totBuy = 0, totEval = 0;
@@ -4700,134 +4871,18 @@ function renderHoldingsView() {
 
     let outHtml = '';
     if (sw) {
-      const mt = sw.metrics || {};
-      const curPx = liveCurP > 0 ? liveCurP : Number(sw.price || 0);
-      const ma20 = Number(mt.ma20 || 0);
-      const ma60 = Number(mt.ma60 || 0);
-      const ma120 = Number(mt.ma120 || 0);
-      const atr14 = Math.max(1.2, Math.min(6.5, Number(mt.atr14_pct || 2.8)));
-      const pocPx = Number(sw.poc_price || mt.poc_price || 0);
-      const scoreVal = Number(sw.score);
-      const scoreDelta = Number(sw.score_delta || 0);
-      const fmtR = (v, mode) => isUs ? Number(v.toFixed(2)) : roundKrxJs(v, mode);
-
-      // 장기보유 진짜 위험 신호 판별 (단기 60일 눌림은 제외, 120일 장기추세 이탈·점수 급락·붕괴만 경고)
-      const below120 = ma120 > 0 && curPx > 0 && curPx < ma120;
-      const below60 = ma60 > 0 && curPx > 0 && curPx < ma60;
-      const scoreDrop = Number.isFinite(scoreDelta) && scoreDelta <= -15;
-      const scoreWeak = Number.isFinite(scoreVal) && scoreVal > 0 && scoreVal < 40;
-      const severeDanger = (below120 && below60) || scoreDrop || scoreWeak;
-
-      let effStatus = sw.status;
-      let effStatusLbl = sw.status_label;
-      let effExtra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
-      if (isLongTerm && effStatus === 'EXIT' && !severeDanger) {
-        effStatus = 'HOLD';
-        effStatusLbl = '● 단기 조정';
-        effExtra = ma120 > 0 ? ' · 120일선 지지' : ' · 추세 관찰';
-      } else if (isLongTerm && severeDanger) {
-        effStatus = 'EXIT';
-        effStatusLbl = '⚠ 위험 신호';
-        effExtra = below120 ? ' · 120일 장기선 이탈' : (scoreDrop ? ' · 점수 급락' : ' · 추세 약화');
-      }
-
-      const isExit = effStatus === 'EXIT';
-      const isBuy = effStatus === 'BUY';
-      const isHot = effStatus === 'OVERHEAT';
+      const plan = computeSwingActionPlan(sw, avgP, liveCurP, isUs, isLongTerm, d);
+      const isExit = plan.effStatus === 'EXIT';
+      const isBuy = plan.effStatus === 'BUY';
+      const isHot = plan.effStatus === 'OVERHEAT';
       const bg = isExit ? (d ? '#7F1D1D' : '#FEE2E2') : (isBuy ? (d ? '#064E3B' : '#DCFCE7') : (isHot ? (d ? '#78350F' : '#FEF3C7') : subBg));
       const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
       const headLbl = sw.isLiveComputed
-        ? `📈 실시간 기준 · ${escHoldHtml(effStatusLbl)}${effExtra}`
-        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(effStatusLbl)}${effExtra}`;
+        ? `📈 실시간 기준 · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`
+        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`;
 
-      const stop60 = Number(sw.stop_ma60 || 0);
-      let tp1Px = Number(sw.tp1_price || 0);
-      let tp1Note = String(sw.tp1_note || '').replace('손익비 2R', '위험대비 2배(2R)');
-      if (!(tp1Px > curPx) && curPx > 0) {
-        const riskP = (stop60 > 0 && stop60 < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stop60) / curPx) * 100)) : Math.max(5.0, atr14 * 2.5);
-        const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
-        const dd52 = Number(mt.dd52_pct);
-        const hi52 = (Number.isFinite(dd52) && dd52 > -90) ? (curPx / (1 + dd52 / 100)) : 0;
-        if (hi52 >= curPx * 1.07 && hi52 <= tp2r * 1.03) {
-          tp1Px = fmtR(hi52, 'down');
-          tp1Note = '52주 고점';
-        } else {
-          tp1Px = fmtR(tp2r, 'up');
-          tp1Note = '위험대비 2배(2R)';
-        }
-      }
-
-      // 장기보유에서 목표가가 평단가 아래라면, 종목 변동성(ATR) 기반 최소 약수익 탈출가로 자동 상향
-      let tpTitle = '1차 익절(50%)';
-      if (isLongTerm && avgP > 0 && (!(tp1Px > avgP * 1.02))) {
-        const minGainPct = Math.min(9.0, Math.max(3.0, atr14 * 1.5));
-        const baseTarget = Math.max(ma20 > avgP * 1.02 ? ma20 : 0, avgP * (1 + minGainPct / 100));
-        tp1Px = fmtR(baseTarget, 'up');
-        tp1Note = '본전+약수익';
-        tpTitle = '약수익 탈출';
-      }
-
-      // 3번 칸: 종목별 특성(ATR 변동성 + 120일선 + 매물대) 및 평단가 위치 맞춤 방어선
-      let slTitle = '60일선 손절';
-      let slPx = stop60;
-      let slColor = d ? '#60A5FA' : '#2563EB';
-      let slSub = '종가 이탈';
-
-      const pctFromAvg = (px) => {
-        if (!(avgP > 0 && px > 0)) return '';
-        const p = ((px / avgP) - 1) * 100;
-        return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
-      };
-
-      if (avgP > 0 && curPx > stop60 && stop60 > avgP * 1.005) {
-        // 내 평단 < 60일선 < 현재가 = 실제 수익 구간에서 번 돈을 지키는 선
-        slTitle = '수익 지킴선';
-        slPx = stop60;
-        slColor = d ? '#FBBF24' : '#D97706';
-        slSub = `${pctFromAvg(slPx)} · 60일선`;
-      } else if (isLongTerm && !severeDanger) {
-        // 장기보유 + 진짜 위험 신호 없음 → 반드시 평단·현재가 아래, 종목별 120일선·매물대·ATR 맞춤 안심 기준선
-        const ltBuf = Math.min(6.5, Math.max(1.8, atr14 * 0.9));
-        const refCap = (avgP > 0 && curPx > 0) ? Math.min(avgP, curPx) : (avgP || curPx);
-        const ma120Sup = ma120 > 0 ? fmtR(ma120 * (1 - ltBuf / 100), 'down') : 0;
-        const pocSup = (pocPx > 0 && refCap > 0 && pocPx < refCap && pocPx >= refCap * 0.78)
-          ? fmtR(pocPx * (1 - Math.min(3.5, atr14 * 0.5) / 100), 'down') : 0;
-        const atrFloor = refCap > 0 ? fmtR(refCap * (1 - Math.min(15.0, Math.max(4.5, atr14 * 2.3)) / 100), 'down') : 0;
-        slTitle = '안심 기준선';
-        let basisLbl = '120일선';
-        if (ma120Sup > 0 && (refCap <= 0 || ma120Sup < refCap)) {
-          slPx = ma120Sup;
-          basisLbl = '120일선';
-        } else if (pocSup > 0) {
-          slPx = pocSup;
-          basisLbl = '매물대';
-        } else if (atrFloor > 0) {
-          slPx = atrFloor;
-          basisLbl = '변동성';
-        }
-        slColor = d ? '#93C5FD' : '#3B82F6';
-        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · ${basisLbl}` : `${basisLbl} 지지`;
-      } else if (isLongTerm && severeDanger) {
-        // 장기보유 + 진짜 위험 신호(120일선 이탈 또는 점수 급락) → 종목 ATR 기반 최종 손절 기준선
-        const refPx = (curPx > 0 && avgP > 0) ? Math.min(curPx, avgP) : (curPx || avgP);
-        const dangerBuf = Math.min(10.0, Math.max(3.5, atr14 * 1.6));
-        slPx = refPx > 0 ? fmtR(refPx * (1 - dangerBuf / 100), 'down') : stop60;
-        slTitle = '⚠ 손절 기준선';
-        slColor = d ? '#FCA5A5' : '#DC2626';
-        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 종가이탈` : '종가 이탈';
-      } else {
-        // 단타 카드에서도 60일선이 현재가 위에 있으면 종목 ATR 하단선으로 보정
-        if (curPx > 0 && (!(slPx > 0) || slPx >= curPx)) {
-          const refS = avgP > 0 ? Math.min(curPx, avgP) : curPx;
-          slPx = fmtR(refS * (1 - Math.min(9.0, Math.max(3.0, atr14 * 1.5)) / 100), 'down');
-          slTitle = '손절 기준선';
-        }
-        slSub = avgP > 0 ? pctFromAvg(slPx) : '종가 이탈';
-      }
-
-      const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
-      const box1Html = (isLongTerm && severeDanger)
+      const box1Html = (isLongTerm && plan.severeDanger)
         ? `<div class="text-[9px] font-bold opacity-60">추가매수</div>
            <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FCA5A5' : '#DC2626'};">보류 권장</div>
            <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">추세 회복 후</div>`
@@ -4838,21 +4893,21 @@ function renderHoldingsView() {
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
           <div class="px-2 py-1 rounded-lg flex items-center justify-between gap-2 text-[10.5px] font-black" style="background:${bg}; color:${fg};">
             <span class="truncate">${headLbl}</span>
-            <span class="text-[9.5px] opacity-75 shrink-0">${escHoldHtml(tp1Note || '4~12주')}</span>
+            <span class="text-[9.5px] opacity-75 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
           </div>
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
               ${box1Html}
             </div>
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">${tpTitle}</div>
-              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FB7185' : '#DC2626'};">${tp1Px > 0 ? fmtSwingPx(tp1Px, isUs) : '-'}</div>
-              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(tpPnlTxt)}</div>
+              <div class="text-[9px] font-bold opacity-60">${plan.tpTitle}</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FB7185' : '#DC2626'};">${plan.tp1Px > 0 ? fmtSwingPx(plan.tp1Px, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(plan.tpPnlTxt)}</div>
             </div>
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">${slTitle}</div>
-              <div class="font-black mt-0.5 leading-tight" style="color:${slColor};">${slPx > 0 ? fmtSwingPx(slPx, isUs) : '-'}</div>
-              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(slSub)}</div>
+              <div class="text-[9px] font-bold opacity-60">${plan.slTitle}</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${plan.slColor};">${plan.slPx > 0 ? fmtSwingPx(plan.slPx, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(plan.slSub)}</div>
             </div>
           </div>
         </div>`;
