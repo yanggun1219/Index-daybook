@@ -1736,8 +1736,16 @@ function renderPicksView() {
       fetchOracleStats(false);
     }
     const osd = state.oracleStats;
-    const tot = osd && osd.total ? osd.total : null;
+    const grpKey = state.statsGroup || 'picks';
+    const grpMap = (osd && osd.groups) ? osd.groups : null;
+    const curGrp = (grpKey === 'picks' && grpMap && grpMap.picks)
+      ? grpMap.picks
+      : ((grpKey === 'alerts' && grpMap && grpMap.alerts) ? grpMap.alerts : osd);
+    const tot = curGrp && curGrp.total ? curGrp.total : null;
     const nTot = tot ? Number(tot.n || 0) : 0;
+    const nAll = (osd && osd.total) ? Number(osd.total.n || 0) : nTot;
+    const nPicks = (grpMap && grpMap.picks && grpMap.picks.total) ? Number(grpMap.picks.total.n || 0) : 0;
+    const nAlerts = (grpMap && grpMap.alerts && grpMap.alerts.total) ? Number(grpMap.alerts.total.n || 0) : 0;
     const sortKey = state.statsSort || 'winRate';
     const isExp = Boolean(state.statsExpanded);
     const chipBase = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold transition-colors cursor-pointer';
@@ -1755,12 +1763,23 @@ function renderPicksView() {
           ` : ''}
           <button id="btn-refresh-stats" type="button" class="text-[11px] font-bold opacity-65 px-1.5" aria-label="성적 갱신">↻</button>
         </div>
-      </div>`;
+      </div>
+      ${grpMap ? `
+      <div class="grid grid-cols-3 gap-1.5">
+        ${[
+          ['picks', `📈 추천종목 (${nPicks})`],
+          ['alerts', `⚡ 실시간 알림 (${nAlerts})`],
+          ['all', `전체 (${nAll})`],
+        ].map(([gk, glbl]) => {
+          const on = grpKey === gk;
+          return `<button type="button" data-stats-group="${gk}" class="py-1.5 px-2 rounded-xl text-[10.5px] font-black transition-colors cursor-pointer tabular" style="background:${on ? (d ? '#F8FAFC' : '#111827') : (d ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)')}; color:${on ? (d ? '#0F172A' : '#FFFFFF') : c.muted};">${glbl}</button>`;
+        }).join('')}
+      </div>` : ''}`;
 
     if (nTot > 0) {
-      const byC_raw = Array.isArray(osd.byConcept) ? osd.byConcept.slice() : [];
-      const byG = Array.isArray(osd.byGap) ? osd.byGap.slice() : [];
-      const rec = Array.isArray(osd.recent) ? osd.recent.slice() : [];
+      const byC_raw = Array.isArray(curGrp.byConcept) ? curGrp.byConcept.slice() : [];
+      const byG = Array.isArray(curGrp.byGap) ? curGrp.byGap.slice() : [];
+      const rec = Array.isArray(curGrp.recent) ? curGrp.recent.slice() : [];
 
       // 정렬 (표본 1건 이상 우선)
       const byC = byC_raw.sort((a, b) => {
@@ -1924,6 +1943,12 @@ function renderPicksView() {
   });
   const bSt = document.getElementById('btn-refresh-stats');
   if (bSt) bSt.onclick = () => fetchOracleStats(true);
+  box.querySelectorAll('[data-stats-group]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.statsGroup = el.dataset.statsGroup || 'picks';
+      renderPicksView();
+    });
+  });
   box.querySelectorAll('[data-stats-sort]').forEach(el => {
     el.addEventListener('click', () => {
       state.statsSort = el.dataset.statsSort || 'winRate';
