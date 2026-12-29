@@ -506,7 +506,7 @@ def compute_swing_score(
         tp1_note = "52주 고점 저항"
     else:
         tp1_price = krx_round(tp_2r_raw, "up")
-        tp1_note = "손익비 2R"
+        tp1_note = "위험대비 2배(2R)"
     if tp1_price <= cur:
         tp1_price = krx_round(cur * 1.10, "up")
     tp1_pct = round(((tp1_price / cur) - 1.0) * 100.0, 1) if cur > 0 else 0.0

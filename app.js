@@ -122,6 +122,7 @@ const state = {
   tab: 'KOSPI', // KOSPI | KOSDAQ | NASDAQ | STOCK
   dark: safeRead('daybook_v8_theme', 'light') === 'dark',
   chartType: safeRead('daybook_v8_chart', 'candle'), // candle | line
+  chartRange: safeRead('daybook_v11_chart_range', '3M'), // 3M | 6M | 1Y | ALL
   phaseOverride: null, // null (auto) | 'preopen' | 'intraday'
   drawerOpen: false,
   drawerTab: 'metrics', // metrics | news | sim | verify
@@ -599,37 +600,40 @@ let _tvChartRo = null;
 
 function getTvBarsForView() {
   const map = new Map();
-  const pushRow = (dStr, o, h, l, c) => {
+  const pushRow = (dStr, o, h, l, c, hasRealOhlc = false) => {
     const s = String(dStr || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return;
     const cv = Number(c);
     if (!Number.isFinite(cv) || cv <= 0) return;
-    const ov = Number.isFinite(Number(o)) && Number(o) > 0 ? Number(o) : cv;
-    const hv = Number.isFinite(Number(h)) && Number(h) > 0 ? Math.max(Number(h), ov, cv) : Math.max(ov, cv);
-    const lv = Number.isFinite(Number(l)) && Number(l) > 0 ? Math.min(Number(l), ov, cv) : Math.min(ov, cv);
-    map.set(s, { time: s, open: ov, high: hv, low: lv, close: cv });
+    const sane = (v) => Number.isFinite(Number(v)) && Number(v) > cv * 0.45 && Number(v) < cv * 1.85;
+    const ov = sane(o) ? Number(o) : cv;
+    const hv = sane(h) ? Math.max(Number(h), ov, cv) : Math.max(ov, cv);
+    const lv = sane(l) ? Math.min(Number(l), ov, cv) : Math.min(ov, cv);
+    map.set(s, { time: s, open: ov, high: hv, low: lv, close: cv, _realOhlc: hasRealOhlc });
   };
   if (state.tab === 'STOCK') {
-    const rows = (state.stockPayload && Array.isArray(state.stockPayload.rows)) ? state.stockPayload.rows.slice(-90) : [];
+    // 개별 종목 rows: [date, close, pct, open, high, low] (최대 500거래일 = 약 2년)
+    const rows = (state.stockPayload && Array.isArray(state.stockPayload.rows)) ? state.stockPayload.rows.slice(-500) : [];
     rows.forEach((r, idx) => {
       const prevC = idx > 0 ? Number(rows[idx - 1][1]) : Number(r[1]);
-      pushRow(r[0], r[3] || prevC, r[4] || r[1], r[5] || r[1], r[1]);
+      const hasOhlc = Number.isFinite(Number(r[3])) && Number(r[3]) > 0 && Number.isFinite(Number(r[4])) && Number.isFinite(Number(r[5]));
+      pushRow(r[0], r[3] || prevC, r[4] || r[1], r[5] || r[1], r[1], hasOhlc);
     });
   } else {
-    const rows = Array.isArray(state.marketsData[state.tab]) ? state.marketsData[state.tab].slice(-90) : [];
+    // 지수(KOSPI/KOSDAQ/NASDAQ) rows: [date, close, pct, fx(환율), breadth, flow(수급)]
+    // r[3]은 환율, r[5]는 외인수급이므로 절대 OHLC로 읽지 않고 전일종가->당일종가 정상 봉으로 구성
+    const rows = Array.isArray(state.marketsData[state.tab]) ? state.marketsData[state.tab].slice(-500) : [];
     rows.forEach((r, idx) => {
-      const prevC = idx > 0 ? Number(rows[idx - 1][1]) : Number(r[1]);
       const cl = Number(r[1]);
-      const o = Number.isFinite(Number(r[3])) && Number(r[3]) > 0 ? Number(r[3]) : prevC;
-      const h = Number.isFinite(Number(r[4])) && Number(r[4]) > 0 ? Number(r[4]) : Math.max(o, cl);
-      const l = Number.isFinite(Number(r[5])) && Number(r[5]) > 0 ? Number(r[5]) : Math.min(o, cl);
-      pushRow(r[0], o, h, l, cl);
+      const prevC = idx > 0 && Number(rows[idx - 1][1]) > 0 ? Number(rows[idx - 1][1]) : cl;
+      pushRow(r[0], prevC, Math.max(prevC, cl), Math.min(prevC, cl), cl, false);
     });
     const lvIdx = state.liveIndices && state.liveIndices[state.tab];
     if (lvIdx && Number.isFinite(Number(lvIdx.close)) && Number(lvIdx.close) > 0) {
       const dtToday = (state.liveUpdatedKst || '').slice(0, 10) || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
       if (/^\d{4}-\d{2}-\d{2}$/.test(dtToday)) {
-        pushRow(dtToday, lvIdx.open || lvIdx.close, lvIdx.high || lvIdx.close, lvIdx.low || lvIdx.close, lvIdx.close);
+        const hasLiveOhlc = Number.isFinite(Number(lvIdx.open)) && Number(lvIdx.open) > 0 && Number.isFinite(Number(lvIdx.high)) && Number.isFinite(Number(lvIdx.low));
+        pushRow(dtToday, lvIdx.open || lvIdx.close, lvIdx.high || lvIdx.close, lvIdx.low || lvIdx.close, lvIdx.close, hasLiveOhlc);
       }
     }
   }
@@ -768,10 +772,16 @@ function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
     }
   }
 
-  // 기본 뷰: 최근 ~35봉에 맞춰 쾌적하게 표시 (사용자가 핀치/드래그로 90봉 전체 탐색 가능)
-  const visibleBars = Math.min(bars.length, 38);
-  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - visibleBars), to: bars.length + 2 });
+  // 기간 버튼(3M/6M/1Y/ALL)에 맞춰 뷰 범위 설정 (핀치/드래그로 전체 2년 구간 자유 탐색 가능)
+  const rangeMap = { '3M': 65, '6M': 130, '1Y': 250 };
+  const targetBars = rangeMap[state.chartRange];
+  if (targetBars && bars.length > targetBars) {
+    chart.timeScale().setVisibleLogicalRange({ from: bars.length - targetBars, to: bars.length + 3 });
+  } else {
+    chart.timeScale().fitContent();
+  }
 
+  const barByTime = new Map(bars.map((b, i) => [b.time, { bar: b, prev: i > 0 ? bars[i - 1] : null }]));
   const readoutEl = document.getElementById('chart-readout');
   const lastB = bars[bars.length - 1];
   if (readoutEl && lastB) {
@@ -782,10 +792,14 @@ function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
     if (!param || !param.time || !param.seriesData) return;
     const dpt = param.seriesData.get(mainSeries);
     if (!dpt) return;
-    if (dpt.open !== undefined) {
+    const meta = barByTime.get(String(param.time));
+    if (dpt.open !== undefined && meta && meta.bar._realOhlc) {
       readoutEl.textContent = `${param.time} · 시 ${fmtNum(dpt.open, dec)} 고 ${fmtNum(dpt.high, dec)} 저 ${fmtNum(dpt.low, dec)} 종 ${fmtNum(dpt.close, dec)}`;
-    } else if (dpt.value !== undefined) {
-      readoutEl.textContent = `${param.time} · 종가 ${fmtNum(dpt.value, dec)}`;
+    } else {
+      const v = dpt.close !== undefined ? dpt.close : dpt.value;
+      const pClose = meta && meta.prev ? meta.prev.close : 0;
+      const pctTxt = pClose > 0 ? ` (${(((v / pClose) - 1) * 100) >= 0 ? '+' : ''}${(((v / pClose) - 1) * 100).toFixed(2)}%)` : '';
+      readoutEl.textContent = `${param.time} · 종가 ${fmtNum(v, dec)}${pctTxt}`;
     }
   });
 
@@ -3334,6 +3348,12 @@ function renderAll() {
     b.style.backgroundColor = on ? (d ? '#2E3546' : '#FFFFFF') : 'transparent';
     b.style.color = on ? c.text : c.muted;
   });
+  document.querySelectorAll('.chart-range-btn').forEach(b => {
+    const on = state.chartRange === b.dataset.range;
+    b.style.backgroundColor = on ? (d ? '#2E3546' : '#E2E8F0') : 'transparent';
+    b.style.color = on ? c.text : c.muted;
+    b.style.border = `1px solid ${on ? (d ? 'rgba(255,255,255,0.14)' : '#CBD5E1') : c.border}`;
+  });
   renderCandlestickChart(todayOpen, phase === 'intraday', curPrice);
   renderContextPanel();
   renderScalpCard();
@@ -3683,6 +3703,14 @@ function bindEvents() {
     state.chartType = 'line';
     safeWrite('daybook_v8_chart', 'line');
     renderAll();
+  });
+
+  document.querySelectorAll('.chart-range-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.chartRange = btn.dataset.range || '3M';
+      safeWrite('daybook_v11_chart_range', state.chartRange);
+      renderAll();
+    });
   });
 
   document.getElementById('btn-drawer-toggle').addEventListener('click', () => {
@@ -4254,7 +4282,7 @@ function computeLiveSwingFromRows(code, payload, isUs) {
     tp1Note = '52주 고점 저항';
   } else {
     tp1Px = fmtPx(tp2r, 'up');
-    tp1Note = '손익비 2R';
+    tp1Note = '위험대비 2배(2R)';
   }
   if (tp1Px <= cur) tp1Px = fmtPx(cur * 1.10, 'up');
   const tp1Pct = Number((((tp1Px / cur) - 1) * 100).toFixed(1));
@@ -4609,7 +4637,7 @@ function renderHoldingsView() {
               · 본전까지 필요 상승률: <b>${simNeedPct >= 0 ? '+' : ''}${simNeedPct.toFixed(2)}%</b>
             </div>
           </div>` : ''}
-        ${renderSwingBadgeForHolding(code, avgP, false)}
+        ${renderSwingBadgeForHolding(code, avgP, false, false, curP)}
       </div>`;
   };
 
@@ -4658,7 +4686,7 @@ function renderHoldingsView() {
     Object.values(holdEventsByCode).forEach(arr => arr.sort((a, b) => a.dDay - b.dDay));
   }
 
-  const renderSwingBadgeForHolding = (code, avgP = 0, isUs = false) => {
+  const renderSwingBadgeForHolding = (code, avgP = 0, isUs = false, isLongTerm = false, liveCurP = 0) => {
     const cdKey = String(code || '').trim().toUpperCase();
     const liveSw = state.holdingsLiveSwing[cdKey];
     const sw = swingByCode[cdKey] || swingByCode[String(code)] || (liveSw && !liveSw.unavailable ? liveSw : null);
@@ -4672,36 +4700,126 @@ function renderHoldingsView() {
 
     let outHtml = '';
     if (sw) {
-      const isExit = sw.status === 'EXIT';
-      const isBuy = sw.status === 'BUY';
-      const isHot = sw.status === 'OVERHEAT';
+      const mt = sw.metrics || {};
+      const curPx = liveCurP > 0 ? liveCurP : Number(sw.price || 0);
+      const ma20 = Number(mt.ma20 || 0);
+      const ma60 = Number(mt.ma60 || 0);
+      const ma120 = Number(mt.ma120 || 0);
+      const atr14 = Math.max(1.2, Math.min(6.5, Number(mt.atr14_pct || 2.8)));
+      const pocPx = Number(sw.poc_price || mt.poc_price || 0);
+      const scoreVal = Number(sw.score);
+      const scoreDelta = Number(sw.score_delta || 0);
+      const fmtR = (v, mode) => isUs ? Number(v.toFixed(2)) : roundKrxJs(v, mode);
+
+      // 장기보유 진짜 위험 신호 판별 (단기 60일 눌림은 제외, 120일 장기추세 이탈·점수 급락·붕괴만 경고)
+      const below120 = ma120 > 0 && curPx > 0 && curPx < ma120;
+      const below60 = ma60 > 0 && curPx > 0 && curPx < ma60;
+      const scoreDrop = Number.isFinite(scoreDelta) && scoreDelta <= -15;
+      const scoreWeak = Number.isFinite(scoreVal) && scoreVal > 0 && scoreVal < 40;
+      const severeDanger = (below120 && below60) || scoreDrop || scoreWeak;
+
+      let effStatus = sw.status;
+      let effStatusLbl = sw.status_label;
+      let effExtra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
+      if (isLongTerm && effStatus === 'EXIT' && !severeDanger) {
+        effStatus = 'HOLD';
+        effStatusLbl = '● 단기 조정';
+        effExtra = ma120 > 0 ? ' · 120일선 지지' : ' · 추세 관찰';
+      } else if (isLongTerm && severeDanger) {
+        effStatus = 'EXIT';
+        effStatusLbl = '⚠ 위험 신호';
+        effExtra = below120 ? ' · 120일 장기선 이탈' : (scoreDrop ? ' · 점수 급락' : ' · 추세 약화');
+      }
+
+      const isExit = effStatus === 'EXIT';
+      const isBuy = effStatus === 'BUY';
+      const isHot = effStatus === 'OVERHEAT';
       const bg = isExit ? (d ? '#7F1D1D' : '#FEE2E2') : (isBuy ? (d ? '#064E3B' : '#DCFCE7') : (isHot ? (d ? '#78350F' : '#FEF3C7') : subBg));
       const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
-      const extra = sw.exit_reason ? ` · ${escHoldHtml(sw.exit_reason)}` : '';
       const headLbl = sw.isLiveComputed
-        ? `📈 실시간 스윙 · ${escHoldHtml(sw.status_label)}${extra}`
-        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(sw.status_label)}${extra}`;
+        ? `📈 실시간 기준 · ${escHoldHtml(effStatusLbl)}${effExtra}`
+        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(effStatusLbl)}${effExtra}`;
 
-      const curPx = Number(sw.price || 0);
-      const stopPx = Number(sw.stop_ma60 || 0);
+      const stop60 = Number(sw.stop_ma60 || 0);
       let tp1Px = Number(sw.tp1_price || 0);
-      let tp1Note = sw.tp1_note || '';
+      let tp1Note = String(sw.tp1_note || '').replace('손익비 2R', '위험대비 2배(2R)');
       if (!(tp1Px > curPx) && curPx > 0) {
-        const riskP = (stopPx > 0 && stopPx < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stopPx) / curPx) * 100)) : 7.0;
+        const riskP = (stop60 > 0 && stop60 < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stop60) / curPx) * 100)) : Math.max(5.0, atr14 * 2.5);
         const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
-        const dd52 = Number((sw.metrics && sw.metrics.dd52_pct));
+        const dd52 = Number(mt.dd52_pct);
         const hi52 = (Number.isFinite(dd52) && dd52 > -90) ? (curPx / (1 + dd52 / 100)) : 0;
         if (hi52 >= curPx * 1.07 && hi52 <= tp2r * 1.03) {
-          tp1Px = isUs ? Number(hi52.toFixed(2)) : Math.round(hi52 / 100) * 100;
+          tp1Px = fmtR(hi52, 'down');
           tp1Note = '52주 고점';
         } else {
-          tp1Px = isUs ? Number(tp2r.toFixed(2)) : Math.round(tp2r / 100) * 100;
-          tp1Note = '손익비 2R';
+          tp1Px = fmtR(tp2r, 'up');
+          tp1Note = '위험대비 2배(2R)';
         }
       }
-      const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `평단 ${(((tp1Px / avgP) - 1) * 100) >= 0 ? '+' : ''}${(((tp1Px / avgP) - 1) * 100).toFixed(1)}%` : (tp1Note || '50% 익절');
-      const slPnlTxt = (avgP > 0 && stopPx > 0) ? `평단 ${(((stopPx / avgP) - 1) * 100) >= 0 ? '+' : ''}${(((stopPx / avgP) - 1) * 100).toFixed(1)}%` : '종가 이탈';
+
+      // 장기보유에서 목표가가 평단가 아래라면, 종목 변동성(ATR) 기반 최소 약수익 탈출가로 자동 상향
+      let tpTitle = '1차 익절(50%)';
+      if (isLongTerm && avgP > 0 && (!(tp1Px > avgP * 1.02))) {
+        const minGainPct = Math.min(9.0, Math.max(3.0, atr14 * 1.5));
+        const baseTarget = Math.max(ma20 > avgP * 1.02 ? ma20 : 0, avgP * (1 + minGainPct / 100));
+        tp1Px = fmtR(baseTarget, 'up');
+        tp1Note = '본전+약수익';
+        tpTitle = '약수익 탈출';
+      }
+
+      // 3번 칸: 종목별 특성(ATR 변동성 + 120일선 + 매물대) 및 평단가 위치 맞춤 방어선
+      let slTitle = '60일선 손절';
+      let slPx = stop60;
+      let slColor = d ? '#60A5FA' : '#2563EB';
+      let slSub = '종가 이탈';
+
+      const pctFromAvg = (px) => {
+        if (!(avgP > 0 && px > 0)) return '';
+        const p = ((px / avgP) - 1) * 100;
+        return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
+      };
+
+      if (avgP > 0 && stop60 > avgP * 1.005) {
+        // 60일선이 내 평단가 위 = 손절이 아니라 수익 보전(이익보호) 구간
+        slTitle = '60일선 이익보호';
+        slPx = stop60;
+        slColor = d ? '#FBBF24' : '#D97706';
+        slSub = `${pctFromAvg(slPx)} 확보`;
+      } else if (isLongTerm && !severeDanger) {
+        // 장기보유 + 진짜 위험 신호 없음 → 반드시 평단가 아래, 종목별 120일선·매물대·ATR 맞춤 장기 지지선
+        const ltBuf = Math.min(6.5, Math.max(1.8, atr14 * 0.9));
+        const ma120Sup = ma120 > 0 ? fmtR(ma120 * (1 - ltBuf / 100), 'down') : 0;
+        const pocSup = (pocPx > 0 && avgP > 0 && pocPx < avgP && pocPx >= avgP * 0.78)
+          ? fmtR(pocPx * (1 - Math.min(3.5, atr14 * 0.5) / 100), 'down') : 0;
+        const atrFloor = avgP > 0 ? fmtR(avgP * (1 - Math.min(15.0, Math.max(4.5, atr14 * 2.3)) / 100), 'down') : 0;
+        if (ma120Sup > 0 && (avgP <= 0 || ma120Sup < avgP)) {
+          slPx = ma120Sup;
+          slTitle = '장기 방어(120일)';
+        } else if (pocSup > 0) {
+          slPx = pocSup;
+          slTitle = '장기 방어(매물대)';
+        } else if (atrFloor > 0) {
+          slPx = atrFloor;
+          slTitle = '장기 방어(변동성)';
+        } else {
+          slTitle = '장기 방어선';
+        }
+        slColor = d ? '#93C5FD' : '#3B82F6';
+        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 유지` : '120일 지지';
+      } else if (isLongTerm && severeDanger) {
+        // 장기보유 + 진짜 위험 신호(120일선 이탈 또는 점수 급락) → 종목 ATR 기반 경고 방어선
+        const refPx = (curPx > 0 && avgP > 0) ? Math.min(curPx, avgP) : (curPx || avgP);
+        const dangerBuf = Math.min(10.0, Math.max(3.5, atr14 * 1.6));
+        slPx = refPx > 0 ? fmtR(refPx * (1 - dangerBuf / 100), 'down') : stop60;
+        slTitle = '⚠ 위험 방어선';
+        slColor = d ? '#FCA5A5' : '#DC2626';
+        slSub = avgP > 0 ? `${pctFromAvg(slPx)} · 비중축소` : '위험·비중축소';
+      } else {
+        slSub = avgP > 0 ? pctFromAvg(slPx) : '종가 이탈';
+      }
+
+      const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
 
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
@@ -4715,14 +4833,14 @@ function renderHoldingsView() {
               <div class="font-black mt-0.5 leading-tight">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>
             </div>
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">1차 익절(50%)</div>
+              <div class="text-[9px] font-bold opacity-60">${tpTitle}</div>
               <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FB7185' : '#DC2626'};">${tp1Px > 0 ? fmtSwingPx(tp1Px, isUs) : '-'}</div>
               <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(tpPnlTxt)}</div>
             </div>
             <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">60일선 손절</div>
-              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#60A5FA' : '#2563EB'};">${stopPx > 0 ? fmtSwingPx(stopPx, isUs) : '-'}</div>
-              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(slPnlTxt)}</div>
+              <div class="text-[9px] font-bold opacity-60">${slTitle}</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${slColor};">${slPx > 0 ? fmtSwingPx(slPx, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(slSub)}</div>
             </div>
           </div>
         </div>`;
@@ -4778,7 +4896,7 @@ function renderHoldingsView() {
           <button data-jump-stock="${code}" class="flex-1 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">📊 정밀분석 →</button>
           <button data-toggle-lt="${code}" class="px-3 py-1.5 rounded-xl text-[10.5px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">⚡ 단타로 복귀</button>
         </div>
-        ${renderSwingBadgeForHolding(code, avgP, false)}
+        ${renderSwingBadgeForHolding(code, avgP, false, true, curP)}
       </div>`;
   };
 
@@ -4809,7 +4927,7 @@ function renderHoldingsView() {
             <button data-jump-stock="${ticker}" class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-extrabold" style="background:${subBg}; border:1px solid ${borderCol};">분석 →</button>
           </div>
         </div>
-        ${renderSwingBadgeForHolding(h.code, avgP, true)}
+        ${renderSwingBadgeForHolding(h.code, avgP, true, true, curP)}
       </div>`;
   };
 
@@ -5692,7 +5810,7 @@ function renderSwingView() {
           const stopPx = Number(it.stop_ma60 || 0);
           let tp1Px = Number(it.tp1_price || 0);
           let tp1Pct = (it.tp1_pct !== null && it.tp1_pct !== undefined) ? Number(it.tp1_pct) : NaN;
-          let tp1Note = it.tp1_note || '';
+          let tp1Note = String(it.tp1_note || '').replace('손익비 2R', '위험대비 2배(2R)');
           if (!(tp1Px > curPx) && curPx > 0) {
             const riskP = (stopPx > 0 && stopPx < curPx) ? Math.max(4.5, Math.min(14.0, ((curPx - stopPx) / curPx) * 100)) : 7.0;
             const tp2r = curPx * (1 + Math.max(9.0, Math.min(28.0, riskP * 2)) / 100);
@@ -5703,7 +5821,7 @@ function renderSwingView() {
               tp1Note = '52주 고점 저항';
             } else {
               tp1Px = isUs ? Number(tp2r.toFixed(2)) : Math.round(tp2r / 100) * 100;
-              tp1Note = '손익비 2R';
+              tp1Note = '위험대비 2배(2R)';
             }
             tp1Pct = Number((((tp1Px / curPx) - 1) * 100).toFixed(1));
           }
