@@ -392,7 +392,50 @@ def compute_swing_score(
             quiet_accum_vol = round(best_vr, 1)
 
     accum_bonus = 4.0 if quiet_accum else 0.0
-    raw_pf = t_res["score"] + rs_res["score"] + hi_res["score"] + fl_res["score"] + ov_res["score"] + accum_bonus
+
+    # 매물대(Volume Profile POC · 최근 90거래일 거래량 집중 가격) & 변동성 스퀴즈(BB/ATR) 계산
+    poc_price = None
+    poc_dist_pct = None
+    poc_role = ""
+    poc_bonus = 0.0
+    is_squeeze = False
+    vp_rows = rows[-90:]
+    if len(vp_rows) >= 20:
+        vp_lo = min(float(r[3]) for r in vp_rows if len(r) >= 4 and float(r[3]) > 0)
+        vp_hi = max(float(r[2]) for r in vp_rows if len(r) >= 3 and float(r[2]) > 0)
+        if vp_hi > vp_lo:
+            bins = 20
+            step = (vp_hi - vp_lo) / bins
+            vol_bins = [0.0] * bins
+            for r in vp_rows:
+                if len(r) < 6:
+                    continue
+                typ_p = (float(r[2]) + float(r[3]) + float(r[4])) / 3.0
+                v = max(0.0, float(r[5]))
+                bi = min(bins - 1, max(0, int((typ_p - vp_lo) / step)))
+                vol_bins[bi] += v
+            max_bi = max(range(bins), key=lambda k: vol_bins[k])
+            if vol_bins[max_bi] > 0:
+                poc_raw = vp_lo + (max_bi + 0.5) * step
+                poc_price = krx_round(poc_raw, "nearest")
+                poc_dist_pct = round(((cur / poc_price) - 1.0) * 100.0, 2) if poc_price > 0 else 0.0
+                if poc_dist_pct >= 1.0:
+                    poc_role = "지지"
+                    poc_bonus = 2.0
+                elif poc_dist_pct <= -1.0:
+                    poc_role = "저항"
+                else:
+                    poc_role = "매물집중"
+        # 20일 볼린저 밴드폭 vs 14일 변동성 스퀴즈 감지
+        c20 = closes[-20:]
+        m20_s = sum(c20) / 20.0
+        if m20_s > 0:
+            sd20 = (sum((x - m20_s) ** 2 for x in c20) / 20.0) ** 0.5
+            bb_w_pct = (4.0 * sd20 / m20_s) * 100.0
+            if bb_w_pct <= 11.5 and t_res["above_ma60"] and abs(t_res["disp20_pct"]) <= 5.0:
+                is_squeeze = True
+
+    raw_pf = t_res["score"] + rs_res["score"] + hi_res["score"] + fl_res["score"] + ov_res["score"] + accum_bonus + poc_bonus
     pf_clamped = max(0.0, min(100.0, raw_pf))
 
     if fn_res is not None:
@@ -483,6 +526,9 @@ def compute_swing_score(
         "exit_reason": exit_reason,
         "quiet_accum": quiet_accum,
         "quiet_accum_vol": quiet_accum_vol,
+        "is_squeeze": is_squeeze,
+        "poc_price": poc_price,
+        "poc_role": poc_role,
         "add_buy_lo": add_lo,
         "add_buy_hi": add_hi,
         "tp1_price": tp1_price,
@@ -514,6 +560,10 @@ def compute_swing_score(
             "flow_net_eok": fl_res["net_eok"],
             "quiet_accum": quiet_accum,
             "quiet_accum_vol": quiet_accum_vol,
+            "poc_price": poc_price,
+            "poc_dist_pct": poc_dist_pct,
+            "poc_role": poc_role,
+            "is_squeeze": is_squeeze,
             "op_yoy_pct": fn_res["op_yoy_pct"] if fn_res else None,
             "eps_yoy_pct": fn_res["eps_yoy_pct"] if fn_res else None,
             "fwd_per": fn_res["fwd_per"] if fn_res else None,

@@ -594,8 +594,221 @@ function buildForecastCandle(candles, todayOpen, isIntraday, displayPrice) {
   };
 }
 
-function renderCandlestickChart(todayOpen, isIntraday, curPrice) {
+let _tvChartInst = null;
+let _tvChartRo = null;
+
+function getTvBarsForView() {
+  const map = new Map();
+  const pushRow = (dStr, o, h, l, c) => {
+    const s = String(dStr || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return;
+    const cv = Number(c);
+    if (!Number.isFinite(cv) || cv <= 0) return;
+    const ov = Number.isFinite(Number(o)) && Number(o) > 0 ? Number(o) : cv;
+    const hv = Number.isFinite(Number(h)) && Number(h) > 0 ? Math.max(Number(h), ov, cv) : Math.max(ov, cv);
+    const lv = Number.isFinite(Number(l)) && Number(l) > 0 ? Math.min(Number(l), ov, cv) : Math.min(ov, cv);
+    map.set(s, { time: s, open: ov, high: hv, low: lv, close: cv });
+  };
+  if (state.tab === 'STOCK') {
+    const rows = (state.stockPayload && Array.isArray(state.stockPayload.rows)) ? state.stockPayload.rows.slice(-90) : [];
+    rows.forEach((r, idx) => {
+      const prevC = idx > 0 ? Number(rows[idx - 1][1]) : Number(r[1]);
+      pushRow(r[0], r[3] || prevC, r[4] || r[1], r[5] || r[1], r[1]);
+    });
+  } else {
+    const rows = Array.isArray(state.marketsData[state.tab]) ? state.marketsData[state.tab].slice(-90) : [];
+    rows.forEach((r, idx) => {
+      const prevC = idx > 0 ? Number(rows[idx - 1][1]) : Number(r[1]);
+      const cl = Number(r[1]);
+      const o = Number.isFinite(Number(r[3])) && Number(r[3]) > 0 ? Number(r[3]) : prevC;
+      const h = Number.isFinite(Number(r[4])) && Number(r[4]) > 0 ? Number(r[4]) : Math.max(o, cl);
+      const l = Number.isFinite(Number(r[5])) && Number(r[5]) > 0 ? Number(r[5]) : Math.min(o, cl);
+      pushRow(r[0], o, h, l, cl);
+    });
+    const lvIdx = state.liveIndices && state.liveIndices[state.tab];
+    if (lvIdx && Number.isFinite(Number(lvIdx.close)) && Number(lvIdx.close) > 0) {
+      const dtToday = (state.liveUpdatedKst || '').slice(0, 10) || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dtToday)) {
+        pushRow(dtToday, lvIdx.open || lvIdx.close, lvIdx.high || lvIdx.close, lvIdx.low || lvIdx.close, lvIdx.close);
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.time.localeCompare(b.time));
+}
+
+function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
+  const wrap = document.getElementById('tv-chart-wrap');
   const svg = document.getElementById('main-chart-svg');
+  const legendEl = document.getElementById('tv-chart-legend');
+  if (!wrap || typeof window.LightweightCharts === 'undefined') return false;
+
+  const bars = getTvBarsForView();
+  if (bars.length < 2) return false;
+
+  wrap.classList.remove('hidden');
+  if (svg) svg.classList.add('hidden');
+
+  if (_tvChartRo) { try { _tvChartRo.disconnect(); } catch (_) {} _tvChartRo = null; }
+  if (_tvChartInst) { try { _tvChartInst.remove(); } catch (_) {} _tvChartInst = null; }
+  wrap.innerHTML = '';
+
+  const c = getColors();
+  const d = state.dark;
+  const dec = state.tab === 'STOCK' && state.stockPayload && state.stockPayload.currency === 'KRW' ? 0 : 2;
+  const chart = window.LightweightCharts.createChart(wrap, {
+    width: Math.max(260, wrap.clientWidth || 340),
+    height: wrap.clientHeight || 224,
+    layout: {
+      background: { type: 'solid', color: 'transparent' },
+      textColor: d ? '#94A3B8' : '#475569',
+      fontSize: 10,
+    },
+    grid: {
+      vertLines: { color: d ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.05)' },
+      horzLines: { color: d ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)' },
+    },
+    rightPriceScale: {
+      borderColor: d ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.1)',
+      scaleMargins: { top: 0.12, bottom: 0.12 },
+    },
+    timeScale: {
+      borderColor: d ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.1)',
+      timeVisible: false,
+      rightOffset: 3,
+    },
+    crosshair: { mode: window.LightweightCharts.CrosshairMode.Normal },
+    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+  });
+  _tvChartInst = chart;
+
+  const priceFmt = { type: 'price', precision: dec, minMove: dec === 0 ? 1 : 0.01 };
+  let mainSeries;
+  if (state.chartType === 'candle') {
+    mainSeries = chart.addCandlestickSeries({
+      upColor: c.up,
+      downColor: c.down,
+      borderVisible: false,
+      wickUpColor: c.up,
+      wickDownColor: c.down,
+      priceFormat: priceFmt,
+    });
+    mainSeries.setData(bars);
+  } else {
+    const isUpAll = bars[bars.length - 1].close >= bars[0].close;
+    const lc = isUpAll ? c.up : c.down;
+    mainSeries = chart.addAreaSeries({
+      lineColor: lc,
+      topColor: lc + '33',
+      bottomColor: lc + '04',
+      lineWidth: 2,
+      priceFormat: priceFmt,
+    });
+    mainSeries.setData(bars.map(b => ({ time: b.time, value: b.close })));
+  }
+
+  const legendItems = [];
+  // 20일선 · 60일선 오버레이
+  const makeMa = (n) => {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < bars.length; i++) {
+      sum += bars[i].close;
+      if (i >= n) sum -= bars[i - n].close;
+      if (i >= n - 1) out.push({ time: bars[i].time, value: Number((sum / n).toFixed(dec)) });
+    }
+    return out;
+  };
+  const ma20Data = makeMa(20);
+  if (ma20Data.length >= 2) {
+    const s20 = chart.addLineSeries({ color: '#F59E0B', lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    s20.setData(ma20Data);
+    legendItems.push(`<span style="color:#F59E0B">━ 20일선</span>`);
+  }
+  const ma60Data = makeMa(60);
+  if (ma60Data.length >= 2) {
+    const s60 = chart.addLineSeries({ color: '#818CF8', lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    s60.setData(ma60Data);
+    legendItems.push(`<span style="color:#818CF8">━ 60일선</span>`);
+  }
+
+  const addLine = (price, color, title, style = 2) => {
+    if (!Number.isFinite(price) || price <= 0) return;
+    mainSeries.createPriceLine({ price, color, lineWidth: 1.2, lineStyle: style, axisLabelVisible: true, title });
+  };
+
+  if (isIntraday && Number.isFinite(todayOpen) && todayOpen > 0) {
+    addLine(todayOpen, d ? '#94A3B8' : '#64748B', '시가', 2);
+  }
+  const snapChart = getCurrentAssetSnapshot();
+  const openPosChart = getOpenPositionSummary(snapChart.key, Number.isFinite(curPrice) ? curPrice : snapChart.price);
+  if (openPosChart && Number.isFinite(openPosChart.avgPrice) && openPosChart.avgPrice > 0) {
+    addLine(openPosChart.avgPrice, '#F59E0B', '내 평단', 2);
+    legendItems.push(`<span style="color:#F59E0B">┄ 내 평단</span>`);
+  }
+  // 선물밴드 매수/매도 중간선 또는 스윙 1차 익절/60일선 손절선 표시
+  if (state.tab === 'STOCK' && state.stockPayload) {
+    const cd = String(state.stockPayload.symbol || '').split('.')[0].toUpperCase();
+    const sw = (state.swingData && state.swingData.by_code && state.swingData.by_code[cd])
+      || (state.swingUsData && state.swingUsData.by_code && state.swingUsData.by_code[cd])
+      || (state.holdingsLiveSwing && state.holdingsLiveSwing[cd] && !state.holdingsLiveSwing[cd].unavailable ? state.holdingsLiveSwing[cd] : null);
+    if (sw) {
+      if (Number(sw.tp1_price) > 0) {
+        addLine(Number(sw.tp1_price), c.up, '1차익절', 2);
+        legendItems.push(`<span style="color:${c.up}">┄ 1차익절 ${fmtNum(sw.tp1_price, dec)}</span>`);
+      }
+      if (Number(sw.stop_ma60) > 0) {
+        addLine(Number(sw.stop_ma60), c.down, '60일손절', 2);
+        legendItems.push(`<span style="color:${c.down}">┄ 60일손절 ${fmtNum(sw.stop_ma60, dec)}</span>`);
+      }
+      if (Number(sw.poc_price) > 0) {
+        addLine(Number(sw.poc_price), '#10B981', `매물대(${sw.poc_role || 'POC'})`, 3);
+        legendItems.push(`<span style="color:#10B981">┈ 매물대 ${fmtNum(sw.poc_price, dec)}</span>`);
+      }
+    }
+  }
+
+  // 기본 뷰: 최근 ~35봉에 맞춰 쾌적하게 표시 (사용자가 핀치/드래그로 90봉 전체 탐색 가능)
+  const visibleBars = Math.min(bars.length, 38);
+  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - visibleBars), to: bars.length + 2 });
+
+  const readoutEl = document.getElementById('chart-readout');
+  const lastB = bars[bars.length - 1];
+  if (readoutEl && lastB) {
+    readoutEl.textContent = `${lastB.time} · 종가 ${fmtNum(lastB.close, dec)} (드래그·확대 가능)`;
+  }
+  chart.subscribeCrosshairMove(param => {
+    if (!readoutEl) return;
+    if (!param || !param.time || !param.seriesData) return;
+    const dpt = param.seriesData.get(mainSeries);
+    if (!dpt) return;
+    if (dpt.open !== undefined) {
+      readoutEl.textContent = `${param.time} · 시 ${fmtNum(dpt.open, dec)} 고 ${fmtNum(dpt.high, dec)} 저 ${fmtNum(dpt.low, dec)} 종 ${fmtNum(dpt.close, dec)}`;
+    } else if (dpt.value !== undefined) {
+      readoutEl.textContent = `${param.time} · 종가 ${fmtNum(dpt.value, dec)}`;
+    }
+  });
+
+  if (legendEl) {
+    legendEl.innerHTML = legendItems.join('') || '<span class="opacity-65">드래그·확대해 과거 흐름과 가격선을 확인하세요</span>';
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    _tvChartRo = new ResizeObserver(() => {
+      if (_tvChartInst && wrap.clientWidth > 0) {
+        _tvChartInst.applyOptions({ width: wrap.clientWidth });
+      }
+    });
+    _tvChartRo.observe(wrap);
+  }
+  return true;
+}
+
+function renderCandlestickChart(todayOpen, isIntraday, curPrice) {
+  if (renderTradingViewChart(todayOpen, isIntraday, curPrice)) return;
+  const tvWrap = document.getElementById('tv-chart-wrap');
+  const svg = document.getElementById('main-chart-svg');
+  if (tvWrap) tvWrap.classList.add('hidden');
+  if (svg) svg.classList.remove('hidden');
   const candles = getCandlesForView().slice(-15);
   const c = getColors();
   const gridCol = state.dark ? '#252B38' : '#E5E7EB';
@@ -5505,6 +5718,7 @@ function renderSwingView() {
                   <span class="text-[11px]" title="${isUs ? '미국' : '국내'}">${flag}</span>
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${stBg}; color:${stFg};">${escHoldHtml(it.status_label)}</span>
                   ${(it.quiet_accum || (mt && mt.quiet_accum)) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? '#1E3A5F' : '#DBEAFE'}; color:${d ? '#93C5FD' : '#1D4ED8'};">💎 조용한 매집${(it.quiet_accum_vol || (mt && mt.quiet_accum_vol)) ? ' ' + (it.quiet_accum_vol || mt.quiet_accum_vol) + 'x' : ''}</span>` : ''}
+                  ${(it.is_squeeze || (mt && mt.is_squeeze)) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? '#4C1D95' : '#EDE9FE'}; color:${d ? '#DDD6FE' : '#5B21B6'};">⚡ 스퀴즈 응축</span>` : ''}
                   <span class="text-[10px] font-bold opacity-55">${escHoldHtml(it.sector || '기타')}</span>
                   ${it.profile === 'v2_consensus' ? `<span class="text-[9.5px] font-black opacity-65">· 실적반영</span>` : ''}
                 </div>
@@ -5538,6 +5752,7 @@ function renderSwingView() {
               <span>52주고점 ${fmtSigned(mt.dd52_pct, '%')}</span>
               <span>RS(60일) ${fmtSigned(mt.rs60_pct, '%')}</span>
               ${flowMetricHtml}
+              ${(mt.poc_price || it.poc_price) ? `<span>매물대 ${fmtSwingPx(mt.poc_price || it.poc_price, isUs)}(${escHoldHtml(mt.poc_role || it.poc_role || 'POC')})</span>` : ''}
               ${mt.op_yoy_pct !== null && mt.op_yoy_pct !== undefined ? `<span>영업이익 ${fmtSigned(mt.op_yoy_pct, '%')}</span>` : ''}
               ${mt.fwd_per ? `<span>PER ${mt.fwd_per}배</span>` : ''}
             </div>

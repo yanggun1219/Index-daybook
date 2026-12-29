@@ -450,6 +450,38 @@ def compute_us_swing_score(
     add_hi = round((ma20 or cur) * (1.0 + hi_buf / 100.0), 2)
     stop60 = round((ma60 or cur) * (1.0 - stop_buf / 100.0), 2)
 
+    # 매물대(Volume Profile POC · 최근 90거래일) & 변동성 스퀴즈 계산
+    poc_price = None
+    poc_dist_pct = None
+    poc_role = ""
+    is_squeeze = False
+    vp_rows = rows[-90:]
+    if len(vp_rows) >= 20:
+        vp_lo = min(float(r[3]) for r in vp_rows if len(r) >= 4 and float(r[3]) > 0)
+        vp_hi = max(float(r[2]) for r in vp_rows if len(r) >= 3 and float(r[2]) > 0)
+        if vp_hi > vp_lo:
+            bins = 20
+            step = (vp_hi - vp_lo) / bins
+            vol_bins = [0.0] * bins
+            for r in vp_rows:
+                if len(r) < 6:
+                    continue
+                typ_p = (float(r[2]) + float(r[3]) + float(r[4])) / 3.0
+                v = max(0.0, float(r[5]))
+                bi = min(bins - 1, max(0, int((typ_p - vp_lo) / step)))
+                vol_bins[bi] += v
+            max_bi = max(range(bins), key=lambda k: vol_bins[k])
+            if vol_bins[max_bi] > 0:
+                poc_price = round(vp_lo + (max_bi + 0.5) * step, 2)
+                poc_dist_pct = round(((cur / poc_price) - 1.0) * 100.0, 2) if poc_price > 0 else 0.0
+                poc_role = "지지" if poc_dist_pct >= 1.0 else ("저항" if poc_dist_pct <= -1.0 else "매물집중")
+        c20 = closes[-20:]
+        m20_s = sum(c20) / 20.0
+        if m20_s > 0:
+            sd20 = (sum((x - m20_s) ** 2 for x in c20) / 20.0) ** 0.5
+            if (4.0 * sd20 / m20_s) * 100.0 <= 11.5 and above_ma60 and abs(disp20) <= 5.0:
+                is_squeeze = True
+
     # 1차 분할 익절가 (50% 수익 확정): 직전 52주 고점 저항 vs 손익비 2R (잔여 50%는 20일선 트레일링)
     risk_pct = ((cur - stop60) / cur) * 100.0 if (cur > 0 and stop60 < cur) else (atr14_pct * 2.5)
     risk_pct = max(4.5, min(14.0, risk_pct))
@@ -479,6 +511,9 @@ def compute_us_swing_score(
         "status": status,
         "status_label": status_label,
         "exit_reason": exit_reason,
+        "is_squeeze": is_squeeze,
+        "poc_price": poc_price,
+        "poc_role": poc_role,
         "add_buy_lo": add_lo,
         "add_buy_hi": add_hi,
         "tp1_price": tp1_price,
@@ -502,6 +537,10 @@ def compute_us_swing_score(
             "rs60_pct": rs60,
             "vol_ratio_20d": vol_ratio,
             "up_days_20d": up_days,
+            "poc_price": poc_price,
+            "poc_dist_pct": poc_dist_pct,
+            "poc_role": poc_role,
+            "is_squeeze": is_squeeze,
         },
     }
 

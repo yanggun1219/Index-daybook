@@ -4,11 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FFFFFF" id="meta-theme-color" />
-  <title>지수 관측소 v11.29.7</title>
+  <title>지수 관측소 v11.30.0</title>
   <link rel="icon" type="image/png" href="icon-512.png" />
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="manifest" href="manifest.json" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
@@ -59,7 +60,7 @@
         <div class="flex items-center gap-2.5">
           <div id="brand-icon" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"></div>
           <div>
-            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.29.7</span></div>
+            <div class="font-black text-[15px] tracking-tight leading-tight flex items-center gap-1.5">지수 관측소 <span class="text-[10px] font-bold opacity-55">v11.30.0</span></div>
             <div id="header-stamp" class="text-[11px] font-semibold opacity-60 tabular leading-tight">종가 기준</div>
           </div>
         </div>
@@ -189,8 +190,10 @@
             <button id="btn-chart-line" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors">라인</button>
           </div>
         </div>
-        <div class="relative h-48 w-full">
-          <svg id="main-chart-svg" class="w-full h-full" viewBox="0 0 360 190" preserveAspectRatio="none"></svg>
+        <div class="relative w-full">
+          <div id="tv-chart-wrap" class="w-full h-56 rounded-xl overflow-hidden"></div>
+          <svg id="main-chart-svg" class="hidden w-full h-48" viewBox="0 0 360 190" preserveAspectRatio="none"></svg>
+          <div id="tv-chart-legend" class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-bold opacity-70 tabular"></div>
         </div>
       </section>
 
@@ -259,7 +262,7 @@
 
   <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}</script>
   <script src="data.js"></script>
-  <script src="model.js?v=11297"></script>
-  <script src="app.js?v=11297"></script>
+  <script src="model.js?v=11300"></script>
+  <script src="app.js?v=11300"></script>
 </body>
 </html>
