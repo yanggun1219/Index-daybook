@@ -840,18 +840,19 @@ function matchSentimentWord(text, w) {
 }
 
 async function fetchLiveNews(kst, env) {
-  const [sed, nws, fnn, yna, hk, mk, ed, cho, her, mt, prm, gnKr, gnUs] = await Promise.all([
-    fetchRssPool('서울경제', 'https://www.sedaily.com/rss/newsall'),
-    fetchRssPool('뉴시스', 'https://www.newsis.com/RSS/economy.xml'),
+  const newsCache = caches.default;
+  const newsKey = new Request('https://kis-live-news.internal/v11302/news');
+  const newsHit = await newsCache.match(newsKey);
+  if (newsHit) {
+    try { return await newsHit.json(); } catch (_) {}
+  }
+  // 핵심 7개 증시·속보 RSS로 슬림화 (Cloudflare 50 subrequest 한도 여유 확보)
+  const [fnn, yna, hk, mk, ed, gnKr, gnUs] = await Promise.all([
     fetchRssPool('파이낸셜뉴스', 'https://www.fnnews.com/rss/r20/fn_realnews_stock.xml'),
     fetchRssPool('연합뉴스', 'https://www.yna.co.kr/rss/economy.xml'),
     fetchRssPool('한국경제', 'https://www.hankyung.com/feed/finance'),
     fetchRssPool('매일경제', 'https://www.mk.co.kr/rss/50200011/'),
     fetchRssPool('이데일리', 'https://rss.edaily.co.kr/economy_news.xml'),
-    fetchRssPool('조선일보', 'https://www.chosun.com/arc/outboundfeeds/rss/category/economy/?outputType=xml'),
-    fetchRssPool('헤럴드경제', 'https://biz.heraldcorp.com/rss/google/newsAll'),
-    fetchRssPool('머니투데이', 'http://rss.mt.co.kr/mt_news.xml'),
-    fetchRssPool('프라임경제', 'https://www.newsprime.co.kr/data/rss/news.xml'),
     fetchRssPool('구글뉴스', 'https://news.google.com/rss/search?q=%EC%BD%94%EC%8A%A4%ED%94%BC+OR+%EC%BD%94%EC%8A%A4%EB%8B%A5+OR+%EC%A6%9D%EC%8B%9C+when:1d&hl=ko&gl=KR&ceid=KR:ko', true),
     fetchRssPool('구글뉴스', 'https://news.google.com/rss/search?q=%EB%82%98%EC%8A%A4%EB%8B%A5+OR+%EB%AF%B8%EA%B5%AD%EC%A6%9D%EC%8B%9C+OR+%EC%97%B0%EC%A4%80+OR+%EB%89%B4%EC%9A%95%EC%A6%9D%EC%8B%9C+when:1d&hl=ko&gl=KR&ceid=KR:ko', true)
   ]);
@@ -873,14 +874,8 @@ async function fetchLiveNews(kst, env) {
     ...mk.filter(it => keepMarket(it, true)),
     ...gnKr.filter(it => keepMarket(it, true)),
     ...gnUs.filter(it => keepMarket(it, true)),
-    ...sed.filter(it => keepMarket(it, false)),
-    ...nws.filter(it => keepMarket(it, false)),
     ...yna.filter(it => keepMarket(it, false)),
-    ...ed.filter(it => keepMarket(it, false)),
-    ...cho.filter(it => keepMarket(it, false)),
-    ...her.filter(it => keepMarket(it, false)),
-    ...mt.filter(it => keepMarket(it, false)),
-    ...prm.filter(it => keepMarket(it, false))
+    ...ed.filter(it => keepMarket(it, false))
   ].sort((a, b) => b.pubMs - a.pubMs);
 
   const picked = [];
@@ -919,7 +914,7 @@ async function fetchLiveNews(kst, env) {
 
   const ai = await scoreNewsWithAi(items, env);
   const sentiment = ai ? ai.score : keywordSentiment;
-  return {
+  const outNews = {
     updatedKst: kst.stamp,
     sentiment,
     sentimentSource: ai ? 'ai' : 'keyword',
@@ -927,6 +922,8 @@ async function fetchLiveNews(kst, env) {
     keywordSentiment,
     items
   };
+  await newsCache.put(newsKey, new Response(JSON.stringify(outNews), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=300' } })).catch(() => {});
+  return outNews;
 }
 
 
@@ -2307,7 +2304,7 @@ async function fetchSlowLiveBundle(kst, weekendMode, env) {
     fetchYahooQuoteWithSeries('^SOX')
   ]);
   const out = { news, ksY, kqY, ixY, nq30, ewy30, ks30, tnx, vix, jpy, cny, si, hg, sox };
-  await cache.put(cKey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } }));
+  await cache.put(cKey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=240' } }));
   return out;
 }
 
@@ -2584,7 +2581,7 @@ async function handleScanRequest(url, env, headers) {
     if (usedCodes.has(r.code)) continue;
     const isE = isEtfEtnName(r.name);
     if (isE) {
-      if (etfCnt >= 8) continue;
+      if (etfCnt >= 6) continue;
       const etfChk = isTradeableIntradayEtf(r.code, r.name, r.trVal || 0);
       if (!etfChk.ok) continue;
       usedCodes.add(r.code);
@@ -2592,13 +2589,13 @@ async function handleScanRequest(url, env, headers) {
       pool.push({ ...r, isEtf: true, isAsiaEtf: etfChk.isAsia, isFav: false, isPick: Boolean(pk), pickConcept: pk ? pk.pickConcept : '' });
       etfCnt++;
     } else {
-      if (stockCnt >= 14) continue;
+      if (stockCnt >= 11) continue;
       usedCodes.add(r.code);
       const pk = pickMap.get(r.code);
       pool.push({ ...r, isEtf: false, isAsiaEtf: false, isFav: false, isPick: Boolean(pk), pickConcept: pk ? pk.pickConcept : '' });
       stockCnt++;
     }
-    if (stockCnt >= 14 && etfCnt >= 8) break;
+    if (stockCnt >= 11 && etfCnt >= 6) break;
   }
 
   // 국내 지수 2배수 4종 + 아시아 장중 핵심 2종은 거래대금 순위 밖이어도 기본 ETF 감시 풀에 보장
@@ -2611,7 +2608,7 @@ async function handleScanRequest(url, env, headers) {
     { code: '241180', name: 'TIGER 일본니케이225', isAsia: true },
   ];
   for (const ce of coreEtfs) {
-    if (etfCnt >= 8) break;
+    if (etfCnt >= 6) break;
     if (usedCodes.has(ce.code)) continue;
     usedCodes.add(ce.code);
     pool.push({ code: ce.code, name: ce.name, price: NaN, pct: NaN, trVal: 0, volInrt: 0, isEtf: true, isAsiaEtf: ce.isAsia, isFav: false, isPick: false, pickConcept: '' });
@@ -2631,7 +2628,7 @@ async function handleScanRequest(url, env, headers) {
     }
   }
 
-  const targetPool = pool.slice(0, 22);
+  const targetPool = pool.slice(0, 17);
   const scoredList = await Promise.all(targetPool.map(async (item) => {
     try {
       const itemFlags = inferKrSectorAndFlags(item.name, 'general');
