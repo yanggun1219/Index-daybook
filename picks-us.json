@@ -1,9 +1,9 @@
 {
-  "scan_date": "2026-12-29",
-  "updated_kst": "2026-12-29 12:59 KST",
-  "universe_count": 162,
-  "candidate_count": 162,
-  "qualified_count": 15,
+  "scan_date": "2026-12-30",
+  "updated_kst": "2026-12-30 11:13 KST",
+  "universe_count": 163,
+  "candidate_count": 163,
+  "qualified_count": 10,
   "picks": [
     {
       "code": "NLST",
@@ -40,7 +40,7 @@
       "score": 71,
       "price": 18.15,
       "pct": 2.95,
-      "tr_mil": 201,
+      "tr_mil": 202,
       "vol_ratio": 0.73,
       "short_pct": 0.0,
       "short_ratio": 0.0,
@@ -90,8 +90,8 @@
       "score": 89,
       "price": 6.89,
       "pct": 13.13,
-      "tr_mil": 999,
-      "vol_ratio": 4.3,
+      "tr_mil": 1005,
+      "vol_ratio": 4.33,
       "short_pct": 0.0,
       "short_ratio": 0.0,
       "entry_price": 6.89,
@@ -106,32 +106,72 @@
       ]
     },
     {
-      "code": "MP",
-      "name": "MP Materials Corp.",
+      "code": "ONDS",
+      "name": "Ondas Inc",
       "market": "US",
       "currency": "USD",
       "sector": "미국 테마주",
       "concept": "숏스퀴즈 초입",
-      "score": 86,
-      "price": 42.09,
-      "pct": 1.28,
-      "tr_mil": 1305,
-      "vol_ratio": 2.75,
+      "score": 69,
+      "price": 4.94,
+      "pct": -4.45,
+      "tr_mil": 279,
+      "vol_ratio": 1.51,
       "short_pct": 0.0,
       "short_ratio": 0.0,
-      "entry_price": 42.09,
-      "target_price": 45.63,
-      "target_pct": 8.4,
-      "stop_price": 39.98,
-      "stop_pct": -5.0,
+      "entry_price": 4.94,
+      "target_price": 5.36,
+      "target_pct": 8.5,
+      "stop_price": 4.8,
+      "stop_pct": -2.8,
       "reasons": [
-        "60일 고점 대비 -13.5% 낙폭 과대 구간에서 반전 시도",
-        "거래량 평소 대비 2.7배 · 일간 +1.3% (5일 +19.9%) 반등",
+        "60일 고점 대비 -35.8% 낙폭 과대 구간에서 반전 시도",
+        "거래량 평소 대비 1.5배 · 일간 -4.4% (5일 +5.6%) 반등",
         "5일 이동평균선 회복으로 숏 포지션 손절·환매수 자극"
       ]
     }
   ],
   "history": [
+    {
+      "date": "2026-12-29",
+      "name": "Netlist",
+      "code": "NLST",
+      "concept": "숏스퀴즈 초입",
+      "sector": "미국 테마주",
+      "entry": 6.25,
+      "close": 6.25,
+      "ret_pct": 0.0
+    },
+    {
+      "date": "2026-12-29",
+      "name": "라이엇플랫폼스",
+      "code": "RIOT",
+      "concept": "눌림목 반등",
+      "sector": "크립토·핀테크",
+      "entry": 18.15,
+      "close": 18.15,
+      "ret_pct": -0.0
+    },
+    {
+      "date": "2026-12-29",
+      "name": "엔페이즈에너지",
+      "code": "ENPH",
+      "concept": "숏스퀴즈 초입",
+      "sector": "에너지·원전",
+      "entry": 22.45,
+      "close": 22.45,
+      "ret_pct": 0.0
+    },
+    {
+      "date": "2026-12-29",
+      "name": "USA Rare Earth",
+      "code": "USAR",
+      "concept": "숏스퀴즈 초입",
+      "sector": "미국 테마주",
+      "entry": 6.89,
+      "close": 6.89,
+      "ret_pct": 0.07
+    },
     {
       "date": "2026-12-26",
       "name": "MP Materials Corp.",
@@ -341,46 +381,6 @@
       "entry": 32.83,
       "close": 32.83,
       "ret_pct": 0.0
-    },
-    {
-      "date": "2026-12-22",
-      "name": "클라우드플레어",
-      "code": "NET",
-      "concept": "상대 강도 주도",
-      "sector": "빅테크·SW",
-      "entry": 398.0,
-      "close": 398.0,
-      "ret_pct": 0.0
-    },
-    {
-      "date": "2026-12-22",
-      "name": "브로드컴",
-      "code": "AVGO",
-      "concept": "조용한 매집",
-      "sector": "반도체·AI",
-      "entry": 399.79,
-      "close": 399.79,
-      "ret_pct": 0.0
-    },
-    {
-      "date": "2026-12-22",
-      "name": "모더나",
-      "code": "MRNA",
-      "concept": "상대 강도 주도",
-      "sector": "바이오·헬스",
-      "entry": 245.66,
-      "close": 245.66,
-      "ret_pct": 0.0
-    },
-    {
-      "date": "2026-12-19",
-      "name": "컨스텔레이션에너지",
-      "code": "CEG",
-      "concept": "숏스퀴즈 초입",
-      "sector": "에너지·원전",
-      "entry": 273.67,
-      "close": 280.73,
-      "ret_pct": 2.58
     }
   ]
 }
