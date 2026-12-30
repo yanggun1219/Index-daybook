@@ -5141,9 +5141,10 @@ function renderHoldingsView() {
       const dotCol = rm.dotCol;
       const fg = rm.textCol;
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
+      const cleanStatusLbl = String(plan.effStatusLbl || '').replace(/^[●○]\s*/, '');
       const headLbl = sw.isLiveComputed
-        ? `실시간 · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`
-        : `스윙 ${sw.score}점${dlt} · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`;
+        ? `실시간 · ${escHoldHtml(cleanStatusLbl)}${escHoldHtml(plan.effExtra)}`
+        : `스윙 ${sw.score}점${dlt} · ${escHoldHtml(cleanStatusLbl)}${escHoldHtml(plan.effExtra)}`;
 
       const isPeakAlert = String(plan.tpTitle || '').includes('고점 경계 진입');
       const isDangerExit = isLongTerm && plan.severeDanger;
@@ -5164,7 +5165,7 @@ function renderHoldingsView() {
 
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
-          <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${rm.stripBorder}; border-left:3px solid ${dotCol}; color:${fg};">
+          <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${rm.stripBorder}; color:${fg};">
             <span class="flex items-center gap-1.5 min-w-0">
               <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${dotCol};"></span>
               <span class="truncate">${headLbl}</span>
