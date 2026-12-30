@@ -4801,10 +4801,108 @@ function renderHoldingsView() {
   const _inSyncWindow = (_kstDow >= 1 && _kstDow <= 5) && (_kstMins >= 480 && _kstMins <= 1210);
   const _hmOnly = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(updatedAt) ? updatedAt.slice(11, 16) : '';
   const syncBadge = ageMin <= 15
-    ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? '#064E3B' : '#DCFCE7'}; color:${d ? '#6EE7B7' : '#166534'};">● 정상</span>`
+    ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? 'rgba(52,211,153,0.14)' : 'rgba(5,150,105,0.10)'}; color:${d ? '#6EE7B7' : '#059669'};">● 정상</span>`
     : (!_inSyncWindow
       ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${subBg}; color:${d ? '#CBD5E1' : '#475569'}; border:1px solid ${borderCol};">🌙 장마감 기준${_hmOnly ? ' (' + _hmOnly + ')' : ''}</span>`
-      : `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? '#7C2D12' : '#FFEDD5'}; color:${d ? '#FDBA74' : '#9A3412'};">▼ ${ageMin}분 전</span>`);
+      : `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black" style="background:${d ? 'rgba(251,146,60,0.16)' : 'rgba(234,88,12,0.10)'}; color:${d ? '#FDBA74' : '#C2410C'};">▼ ${ageMin}분 전</span>`);
+
+  // 스윙 데이터 · 이벤트 · 위험도 컬러 산출 (상단 비중 바 + 개별 카드 통일)
+  const swingByCode = { ...((state.swingData && state.swingData.by_code) || {}), ...((state.swingUsData && state.swingUsData.by_code) || {}) };
+  if ((state.swingData || state.swingUsData) && !state.swingLoading) {
+    const missingLiveTargets = [];
+    usAll.forEach(h => {
+      const cd = String(h.code || '').trim().toUpperCase();
+      if (cd && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
+        missingLiveTargets.push({ code: cd, isUs: true });
+      }
+    });
+    krAll.forEach(h => {
+      const cd = String(h.code || '').trim().toUpperCase();
+      const nm = String(h.name || '');
+      if (cd && !/(인버스|곱버스|레버리지|2X|2배)/i.test(nm) && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
+        missingLiveTargets.push({ code: cd, isUs: false });
+      }
+    });
+    if (missingLiveTargets.length) {
+      ensureHoldingsLiveSwing(missingLiveTargets.slice(0, 8));
+    }
+  }
+  const holdEvHistMap = mergeEventHistoryMaps(state.swingData && state.swingData.event_history, state.swingUsData && state.swingUsData.event_history);
+  const holdHiddenEvs = loadHiddenEventIds();
+  const holdEventsByCode = {};
+  {
+    const allEvs = [
+      ...(Array.isArray(state.eventsData && state.eventsData.events) ? state.eventsData.events : []),
+      ...loadUserEvents(),
+    ];
+    allEvs.forEach(ev => {
+      if (!ev || holdHiddenEvs.has(String(ev.id || ''))) return;
+      const dd = calcDDay(ev.event_date);
+      if (dd === null || dd < 0 || dd > 60) return;
+      (Array.isArray(ev.stocks) ? ev.stocks : []).forEach(st => {
+        const cd = String((st && st.code) || '').trim().toUpperCase();
+        if (!cd) return;
+        if (!holdEventsByCode[cd]) holdEventsByCode[cd] = [];
+        if (!holdEventsByCode[cd].some(x => String(x.ev.id) === String(ev.id))) {
+          holdEventsByCode[cd].push({ ev, dDay: dd });
+        }
+      });
+    });
+    Object.values(holdEventsByCode).forEach(arr => arr.sort((a, b) => a.dDay - b.dDay));
+  }
+
+  const getHoldingRiskMeta = (code, avgP = 0, isUs = false, isLongTerm = false, liveCurP = 0) => {
+    const cdKey = String(code || '').trim().toUpperCase();
+    const liveSw = state.holdingsLiveSwing[cdKey];
+    const sw = swingByCode[cdKey] || swingByCode[String(code)] || (liveSw && !liveSw.unavailable ? liveSw : null);
+    const relEvs = holdEventsByCode[cdKey] || [];
+    const inEvSell = relEvs.some(({ ev, dDay }) => {
+      try { return Boolean(buildEventExitGuide(ev, dDay, holdEvHistMap[String(ev.id)], []).inSellWindow); } catch (_) { return false; }
+    });
+    let tier = 'neutral';
+    if (sw) {
+      const plan = computeSwingActionPlan(sw, avgP, liveCurP, isUs, isLongTerm, d, inEvSell);
+      if (plan.effStatus === 'EXIT' || (isLongTerm && plan.severeDanger)) tier = 'danger';
+      else if (plan.effStatus === 'OVERHEAT' || inEvSell || String(plan.tpTitle || '').includes('고점 경계 진입')) tier = 'warn';
+      else if (plan.effStatus === 'BUY') tier = 'good';
+    } else if (!isLongTerm && !isUs) {
+      const prof = state.holdingsLiveProfiles[String(code)] || profiles[String(code)] || {};
+      const sc = Number(prof.score || 0);
+      if (sc < 0) tier = 'danger';
+      else if (sc >= 40) tier = 'good';
+    }
+    const palette = {
+      danger: {
+        cardBorder: d ? 'rgba(248,113,113,0.34)' : 'rgba(220,38,38,0.28)',
+        stripBg: d ? 'rgba(248,113,113,0.13)' : 'rgba(220,38,38,0.08)',
+        stripBorder: d ? 'rgba(248,113,113,0.26)' : 'rgba(220,38,38,0.20)',
+        dotCol: d ? '#F87171' : '#DC2626',
+        textCol: d ? '#FCA5A5' : '#B91C1C',
+      },
+      warn: {
+        cardBorder: d ? 'rgba(251,191,36,0.32)' : 'rgba(217,119,6,0.28)',
+        stripBg: d ? 'rgba(251,191,36,0.12)' : 'rgba(217,119,6,0.08)',
+        stripBorder: d ? 'rgba(251,191,36,0.24)' : 'rgba(217,119,6,0.20)',
+        dotCol: d ? '#FBBF24' : '#D97706',
+        textCol: d ? '#FDE68A' : '#B45309',
+      },
+      good: {
+        cardBorder: d ? 'rgba(52,211,153,0.28)' : 'rgba(5,150,105,0.24)',
+        stripBg: d ? 'rgba(52,211,153,0.11)' : 'rgba(5,150,105,0.07)',
+        stripBorder: d ? 'rgba(52,211,153,0.22)' : 'rgba(5,150,105,0.18)',
+        dotCol: d ? '#34D399' : '#059669',
+        textCol: d ? '#6EE7B7' : '#047857',
+      },
+      neutral: {
+        cardBorder: borderCol,
+        stripBg: d ? 'rgba(148,163,184,0.10)' : 'rgba(100,116,139,0.07)',
+        stripBorder: borderCol,
+        dotCol: d ? '#94A3B8' : '#64748B',
+        textCol: c.text,
+      },
+    };
+    return { tier, ...palette[tier] };
+  };
 
   // 총괄 집계 (국내)
   let totBuy = 0, totEval = 0;
@@ -4817,16 +4915,31 @@ function renderHoldingsView() {
   const totMark = totPnl > 0 ? '▲' : (totPnl < 0 ? '▼' : '●');
   const totColor = totPnl > 0 ? (d ? '#FB7185' : '#DC2626') : (totPnl < 0 ? (d ? '#60A5FA' : '#2563EB') : c.text);
 
-  // 비중 바
-  const barColors = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#DB2777', '#0891B2'];
+  // 비중 바 (원색 무지개 대신 종목 위험도 기반 차분한 톤 · 같은 등급 복수 종목은 명도 차등)
+  const tierBarShades = {
+    danger: d ? ['#C25E66', '#9D4A52', '#D47B83'] : ['#D9656E', '#B85058', '#E48990'],
+    warn: d ? ['#C7944A', '#A67A39', '#D9AE6C'] : ['#D49B42', '#B58130', '#E3B66B'],
+    good: d ? ['#4A9B82', '#3A7F6A', '#67B39C'] : ['#3B967A', '#2E7D65', '#5EB097'],
+    neutral: d ? ['#647B99', '#50647F', '#7E95B3'] : ['#64748B', '#475569', '#8295AD'],
+  };
+  const tierUseCount = { danger: 0, warn: 0, good: 0, neutral: 0 };
   const sortedByVal = [...krAll].sort((a, b) => (b.eval_amt || 0) - (a.eval_amt || 0));
-  const weightBarSegs = sortedByVal.map((h, i) => {
-    const w = totEval > 0 ? Math.max(3, ((h.eval_amt || 0) / totEval * 100)) : 0;
-    return `<div style="width:${w.toFixed(1)}%; background:${barColors[i % barColors.length]};" title="${escHoldHtml(h.name)} ${w.toFixed(0)}%"></div>`;
-  }).join('');
-  const weightLegends = sortedByVal.slice(0, 6).map((h, i) => {
+  const weightItems = sortedByVal.map(h => {
+    const isLt = longSet.has(String(h.code));
+    const rm = getHoldingRiskMeta(h.code, Number(h.avg_price || 0), false, isLt, Number(h.cur_price || h.avg_price || 0));
+    const idxInTier = tierUseCount[rm.tier] || 0;
+    tierUseCount[rm.tier] = idxInTier + 1;
+    const shades = tierBarShades[rm.tier] || tierBarShades.neutral;
+    const segCol = shades[idxInTier % shades.length];
     const w = totEval > 0 ? ((h.eval_amt || 0) / totEval * 100) : 0;
-    return `<span class="inline-flex items-center gap-1 text-[10.5px] font-bold opacity-80"><span class="w-2 h-2 rounded-full inline-block" style="background:${barColors[i % barColors.length]};"></span>${escHoldHtml(h.name)} ${w.toFixed(0)}%</span>`;
+    return { h, w, segCol, tier: rm.tier };
+  });
+  const weightBarSegs = weightItems.map(({ h, w, segCol }) => {
+    const barW = Math.max(3, w);
+    return `<div class="rounded-sm" style="width:${barW.toFixed(1)}%; background:${segCol};" title="${escHoldHtml(h.name)} ${w.toFixed(0)}%"></div>`;
+  }).join('');
+  const weightLegends = weightItems.slice(0, 6).map(({ h, w, segCol }) => {
+    return `<span class="inline-flex items-center gap-1 text-[10.5px] font-bold opacity-80"><span class="w-2 h-2 rounded-full inline-block" style="background:${segCol};"></span>${escHoldHtml(h.name)} ${w.toFixed(0)}%</span>`;
   }).join('');
 
   const shortList = krAll.filter(h => !longSet.has(String(h.code)));
@@ -4912,8 +5025,9 @@ function renderHoldingsView() {
     const simNewAvg = (qty + simAddQty) > 0 ? ((buyAmt + simAddQty * curP) / (qty + simAddQty)) : avgP;
     const simNeedPct = curP > 0 ? ((simNewAvg - curP) / curP * 100) : 0;
 
+    const shortRisk = getHoldingRiskMeta(code, avgP, false, false, curP);
     return `
-      <div class="rounded-[22px] p-4 space-y-2.5" style="background:${cardBg}; border:1px solid ${borderCol};">
+      <div class="rounded-[22px] p-4 space-y-2.5" style="background:${cardBg}; border:1px solid ${shortRisk.cardBorder};">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -5003,51 +5117,6 @@ function renderHoldingsView() {
       </div>`;
   };
 
-  const swingByCode = { ...((state.swingData && state.swingData.by_code) || {}), ...((state.swingUsData && state.swingUsData.by_code) || {}) };
-  // 스윙판 105~120종목 유니버스 밖 보유종목(미국 중소형주 등)은 워커 2년 일봉으로 자동 실시간 스윙 기준선 산출
-  if ((state.swingData || state.swingUsData) && !state.swingLoading) {
-    const missingLiveTargets = [];
-    usAll.forEach(h => {
-      const cd = String(h.code || '').trim().toUpperCase();
-      if (cd && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
-        missingLiveTargets.push({ code: cd, isUs: true });
-      }
-    });
-    krAll.forEach(h => {
-      const cd = String(h.code || '').trim().toUpperCase();
-      const nm = String(h.name || '');
-      if (cd && !/(인버스|곱버스|레버리지|2X|2배)/i.test(nm) && !swingByCode[cd] && !state.holdingsLiveSwing[cd] && !state.holdingsLiveSwingFetching[cd]) {
-        missingLiveTargets.push({ code: cd, isUs: false });
-      }
-    });
-    if (missingLiveTargets.length) {
-      ensureHoldingsLiveSwing(missingLiveTargets.slice(0, 8));
-    }
-  }
-  const holdEvHistMap = mergeEventHistoryMaps(state.swingData && state.swingData.event_history, state.swingUsData && state.swingUsData.event_history);
-  const holdHiddenEvs = loadHiddenEventIds();
-  const holdEventsByCode = {};
-  {
-    const allEvs = [
-      ...(Array.isArray(state.eventsData && state.eventsData.events) ? state.eventsData.events : []),
-      ...loadUserEvents(),
-    ];
-    allEvs.forEach(ev => {
-      if (!ev || holdHiddenEvs.has(String(ev.id || ''))) return;
-      const dd = calcDDay(ev.event_date);
-      if (dd === null || dd < 0 || dd > 60) return;
-      (Array.isArray(ev.stocks) ? ev.stocks : []).forEach(st => {
-        const cd = String((st && st.code) || '').trim().toUpperCase();
-        if (!cd) return;
-        if (!holdEventsByCode[cd]) holdEventsByCode[cd] = [];
-        if (!holdEventsByCode[cd].some(x => String(x.ev.id) === String(ev.id))) {
-          holdEventsByCode[cd].push({ ev, dDay: dd });
-        }
-      });
-    });
-    Object.values(holdEventsByCode).forEach(arr => arr.sort((a, b) => a.dDay - b.dDay));
-  }
-
   const renderSwingBadgeForHolding = (code, avgP = 0, isUs = false, isLongTerm = false, liveCurP = 0) => {
     const cdKey = String(code || '').trim().toUpperCase();
     const liveSw = state.holdingsLiveSwing[cdKey];
@@ -5066,13 +5135,11 @@ function renderHoldingsView() {
         try { return Boolean(buildEventExitGuide(ev, dDay, holdEvHistMap[String(ev.id)], []).inSellWindow); } catch (_) { return false; }
       });
       const plan = computeSwingActionPlan(sw, avgP, liveCurP, isUs, isLongTerm, d, inEvSell);
-      const isExit = plan.effStatus === 'EXIT';
-      const isBuy = plan.effStatus === 'BUY';
-      const isHot = plan.effStatus === 'OVERHEAT';
-      // 미니멀 톤: 원색 띠 대신 차분한 무채색 표면 + 상태 점(dot)과 절제된 포인트 텍스트
-      const stripBg = d ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)';
-      const dotCol = isExit ? (d ? '#F87171' : '#DC2626') : (isBuy ? (d ? '#34D399' : '#059669') : (isHot ? (d ? '#FBBF24' : '#D97706') : (d ? '#94A3B8' : '#64748B')));
-      const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isHot ? (d ? '#FDE68A' : '#B45309') : c.text);
+      const rm = getHoldingRiskMeta(code, avgP, isUs, isLongTerm, liveCurP);
+      // 위험도 기반 차분한 반투명 틴트 + 좌측 포인트 바(3px)로 한눈에 위험/양호 구분
+      const stripBg = rm.stripBg;
+      const dotCol = rm.dotCol;
+      const fg = rm.textCol;
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
       const headLbl = sw.isLiveComputed
         ? `실시간 · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`
@@ -5097,12 +5164,12 @@ function renderHoldingsView() {
 
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
-          <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${borderCol}; color:${fg};">
+          <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${rm.stripBorder}; border-left:3px solid ${dotCol}; color:${fg};">
             <span class="flex items-center gap-1.5 min-w-0">
               <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${dotCol};"></span>
               <span class="truncate">${headLbl}</span>
             </span>
-            <span class="text-[9.5px] font-bold opacity-60 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
+            <span class="text-[9.5px] font-bold opacity-70 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
           </div>
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
             <div class="p-2 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
@@ -5155,9 +5222,10 @@ function renderHoldingsView() {
     const pnlPct = avgP > 0 ? ((curP - avgP) / avgP * 100) : 0;
     const mark = pnlPct > 0 ? '▲' : (pnlPct < 0 ? '▼' : '●');
     const pCol = pnlPct > 0 ? (d ? '#FB7185' : '#DC2626') : (pnlPct < 0 ? (d ? '#60A5FA' : '#2563EB') : c.text);
+    const ltRisk = getHoldingRiskMeta(code, avgP, false, true, curP);
 
     return `
-      <div class="rounded-[20px] p-3.5 space-y-2" style="background:${cardBg}; border:1px solid ${borderCol};">
+      <div class="rounded-[20px] p-3.5 space-y-2" style="background:${cardBg}; border:1px solid ${ltRisk.cardBorder};">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-[13.5px] font-black truncate">${mark} ${name} <span class="text-[10.5px] font-bold opacity-55">${code}</span></div>
@@ -5187,9 +5255,10 @@ function renderHoldingsView() {
     const pnlUsd = (curP - avgP) * qty;
     const mark = pnlPct > 0 ? '▲' : (pnlPct < 0 ? '▼' : '●');
     const pCol = pnlPct > 0 ? (d ? '#FB7185' : '#DC2626') : (pnlPct < 0 ? (d ? '#60A5FA' : '#2563EB') : c.text);
+    const usRisk = getHoldingRiskMeta(h.code, avgP, true, true, curP);
 
     return `
-      <div class="rounded-[20px] p-3.5 space-y-1.5" style="background:${cardBg}; border:1px solid ${borderCol};">
+      <div class="rounded-[20px] p-3.5 space-y-1.5" style="background:${cardBg}; border:1px solid ${usRisk.cardBorder};">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-[13.5px] font-black truncate">${mark} ${ticker} <span class="text-[11px] font-bold opacity-60">${name}</span></div>
@@ -5238,7 +5307,7 @@ function renderHoldingsView() {
 
       ${krAll.length ? `
         <div class="space-y-1.5">
-          <div class="h-2.5 rounded-full overflow-hidden flex gap-0.5" style="background:${subBg};">${weightBarSegs}</div>
+          <div class="h-2 rounded-full overflow-hidden flex gap-1" style="background:${subBg};">${weightBarSegs}</div>
           <div class="flex flex-wrap gap-x-2.5 gap-y-1">${weightLegends}</div>
         </div>` : ''}
 
