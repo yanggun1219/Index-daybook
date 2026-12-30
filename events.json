@@ -1,54 +1,15 @@
 {
-  "updated_kst": "2026-12-28 01:46 KST",
+  "updated_kst": "2026-12-31 02:26 KST",
   "mode": "fact_4source",
   "counts": {
-    "official": 10,
+    "official": 9,
     "us_ipo": 0,
     "kr_ipo": 1,
     "dart": 0,
     "manual": 0,
-    "recent_past": 3
+    "recent_past": 4
   },
   "events": [
-    {
-      "id": "kr_yearend_div_2026",
-      "title": "연말 결산 배당 기준일 · 주주환원 시즌 2026",
-      "category": "주주환원",
-      "event_date": "2026-12-28",
-      "prev_event_date": "2025-12-26",
-      "prev_event_dates": [
-        "2025-12-26",
-        "2024-12-26",
-        "2023-12-26"
-      ],
-      "date_note": "매년 12월 마지막 영업일 기준 자동 계산",
-      "summary": "금융·보험·고배당 대형주의 결산 배당 및 주주환원 기대감 유입 구간",
-      "source_type": "official",
-      "source_url": "https://kind.krx.co.kr/",
-      "is_estimated": false,
-      "stocks": [
-        {
-          "code": "105560",
-          "name": "KB금융"
-        },
-        {
-          "code": "055550",
-          "name": "신한지주"
-        },
-        {
-          "code": "086790",
-          "name": "하나금융지주"
-        },
-        {
-          "code": "000810",
-          "name": "삼성화재"
-        },
-        {
-          "code": "000270",
-          "name": "기아"
-        }
-      ]
-    },
     {
       "id": "ces_global_2027",
       "title": "CES (글로벌 AI·로봇·전장·가전 전시) 2027",
@@ -453,6 +414,39 @@
     }
   ],
   "recent_past_events": [
+    {
+      "id": "kr_yearend_div_2026",
+      "title": "연말 결산 배당 기준일 · 주주환원 시즌 2026",
+      "category": "주주환원",
+      "event_date": "2026-12-28",
+      "date_note": "매년 12월 마지막 영업일 기준 자동 계산",
+      "summary": "금융·보험·고배당 대형주의 결산 배당 및 주주환원 기대감 유입 구간",
+      "source_type": "official",
+      "source_url": "https://kind.krx.co.kr/",
+      "is_estimated": false,
+      "stocks": [
+        {
+          "code": "105560",
+          "name": "KB금융"
+        },
+        {
+          "code": "055550",
+          "name": "신한지주"
+        },
+        {
+          "code": "086790",
+          "name": "하나금융지주"
+        },
+        {
+          "code": "000810",
+          "name": "삼성화재"
+        },
+        {
+          "code": "000270",
+          "name": "기아"
+        }
+      ]
+    },
     {
       "id": "gstar_busan_2026",
       "title": "지스타 (G-STAR · 국내 최대 게임 신작 전시) 2026",
