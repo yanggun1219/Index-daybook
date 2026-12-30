@@ -1,9 +1,9 @@
 {
-  "scan_date": "2026-12-30",
-  "updated_kst": "2026-12-30 18:07 KST",
-  "universe_count": 2946,
-  "candidate_count": 83,
-  "qualified_count": 27,
+  "scan_date": "2026-12-31",
+  "updated_kst": "2026-12-31 01:58 KST",
+  "universe_count": 2945,
+  "candidate_count": 80,
+  "qualified_count": 28,
   "picks": [
     {
       "code": "178320",
@@ -17,8 +17,8 @@
       "score": 94,
       "price": 38000,
       "pct": 8.11,
-      "tr_eok": 2151,
-      "vol_ratio": 4.45,
+      "tr_eok": 2198,
+      "vol_ratio": 4.54,
       "entry_price": 38000,
       "target_price": 40450,
       "target_pct": 6.4,
@@ -26,7 +26,7 @@
       "stop_pct": -3.8,
       "reasons": [
         "지수(-1.7%) 약세·보합 속 독자 +8.1% 강세 (시장 대비 +9.8%p)",
-        "거래대금 2,151억 · 일중상단 92% 탄탄한 마감",
+        "거래대금 2,198억 · 일중상단 92% 탄탄한 마감",
         "외인·기관 쌍끌이 유입으로 시장 안정 시 선도 탄력 기대"
       ]
     },
@@ -42,8 +42,8 @@
       "score": 93,
       "price": 78700,
       "pct": 7.81,
-      "tr_eok": 1096,
-      "vol_ratio": 2.47,
+      "tr_eok": 1110,
+      "vol_ratio": 2.5,
       "entry_price": 78700,
       "target_price": 83300,
       "target_pct": 5.8,
@@ -51,7 +51,7 @@
       "stop_pct": -3.4,
       "reasons": [
         "지수(-1.7%) 약세·보합 속 독자 +7.8% 강세 (시장 대비 +9.5%p)",
-        "거래대금 1,096억 · 일중상단 91% 탄탄한 마감",
+        "거래대금 1,110억 · 일중상단 91% 탄탄한 마감",
         "외인·기관 쌍끌이 유입으로 시장 안정 시 선도 탄력 기대"
       ]
     },
@@ -64,19 +64,19 @@
       "is_leverage": false,
       "sector": "기타",
       "concept": "추세 돌파",
-      "score": 87,
-      "price": 113900,
-      "pct": 8.68,
-      "tr_eok": 1049,
-      "vol_ratio": 2.67,
-      "entry_price": 113900,
-      "target_price": 121200,
+      "score": 88,
+      "price": 114200,
+      "pct": 8.97,
+      "tr_eok": 1062,
+      "vol_ratio": 2.7,
+      "entry_price": 114200,
+      "target_price": 121500,
       "target_pct": 6.4,
-      "stop_price": 109500,
+      "stop_price": 109800,
       "stop_pct": -3.9,
       "reasons": [
         "20일 전고점(104,900원) 돌파 시도 · 거래량 2.7배 동반",
-        "거래대금 1,049억으로 시장 자금 집중",
+        "거래대금 1,062억으로 시장 자금 집중",
         "외인·기관 수급 뒷받침으로 추가 슈팅 여력"
       ]
     },
@@ -90,18 +90,18 @@
       "sector": "기타",
       "concept": "외인·기관 쌍끌이",
       "score": 90,
-      "price": 81000,
-      "pct": 2.4,
-      "tr_eok": 794,
-      "vol_ratio": 1.7,
-      "entry_price": 81000,
-      "target_price": 85700,
+      "price": 81100,
+      "pct": 2.53,
+      "tr_eok": 804,
+      "vol_ratio": 1.72,
+      "entry_price": 81100,
+      "target_price": 85800,
       "target_pct": 5.8,
       "stop_price": 77800,
-      "stop_pct": -4.0,
+      "stop_pct": -4.1,
       "reasons": [
-        "최근일(12/30) 외인·기관 동반 순매수 · 3일 누적 약 +518억",
-        "거래대금 794억 · 적정 양봉(+2.4%)으로 20일선 상회",
+        "최근일(12/30) 외인·기관 동반 순매수 · 3일 누적 약 +521억",
+        "거래대금 804억 · 적정 양봉(+2.5%)으로 20일선 상회",
         "과열 전 의미 있는 기관성 자금 연속 유입으로 단기 추세 유리"
       ]
     },
@@ -115,18 +115,18 @@
       "sector": "기타",
       "concept": "추세 돌파",
       "score": 85,
-      "price": 26850,
-      "pct": 9.37,
-      "tr_eok": 1646,
-      "vol_ratio": 1.89,
-      "entry_price": 26850,
-      "target_price": 28600,
+      "price": 26900,
+      "pct": 9.57,
+      "tr_eok": 1678,
+      "vol_ratio": 1.93,
+      "entry_price": 26900,
+      "target_price": 28650,
       "target_pct": 6.5,
-      "stop_price": 25800,
+      "stop_price": 25850,
       "stop_pct": -3.9,
       "reasons": [
         "20일 전고점(26,100원) 돌파 시도 · 거래량 1.9배 동반",
-        "거래대금 1,646억으로 시장 자금 집중",
+        "거래대금 1,678억으로 시장 자금 집중",
         "외인·기관 수급 뒷받침으로 추가 슈팅 여력"
       ]
     }
