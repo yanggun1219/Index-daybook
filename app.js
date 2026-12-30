@@ -997,7 +997,8 @@ function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
     }
   }
 
-  // 기간 버튼(3M/6M/1Y/ALL)에 맞춰 뷰 범위 설정 (핀치/드래그로 전체 2년 구간 자유 탐색 가능)
+  // 기간 버튼(3M/6M/1Y/ALL)에 맞춰 뷰 범위 설정 (핀치/드래그/+-버튼으로 전체 2년 구간 자유 탐색 가능)
+  _tvChartInst._barsLen = bars.length;
   const rangeMap = { '3M': 65, '6M': 130, '1Y': 250 };
   const targetBars = rangeMap[state.chartRange];
   if (targetBars && bars.length > targetBars) {
@@ -1040,6 +1041,40 @@ function renderTradingViewChart(todayOpen, isIntraday, curPrice) {
     _tvChartRo.observe(wrap);
   }
   return true;
+}
+
+function zoomTvChart(mode) {
+  if (!_tvChartInst) return;
+  const ts = _tvChartInst.timeScale();
+  const totalLen = Number(_tvChartInst._barsLen || 0);
+  if (mode === 'reset') {
+    const rangeMap = { '3M': 65, '6M': 130, '1Y': 250 };
+    const targetBars = rangeMap[state.chartRange];
+    if (targetBars && totalLen > targetBars) {
+      ts.setVisibleLogicalRange({ from: totalLen - targetBars, to: totalLen + 3 });
+    } else {
+      ts.fitContent();
+    }
+    return;
+  }
+  const lr = ts.getVisibleLogicalRange();
+  if (!lr || !Number.isFinite(lr.from) || !Number.isFinite(lr.to)) return;
+  const curSpan = Math.max(8, lr.to - lr.from);
+  const maxSpan = Math.max(totalLen + 8, 60);
+  const nextSpan = mode === 'in'
+    ? Math.max(12, curSpan * 0.72)
+    : Math.min(maxSpan, curSpan * 1.38);
+  const anchorTo = lr.to;
+  const nextFrom = Math.max(-5, anchorTo - nextSpan);
+  ts.setVisibleLogicalRange({ from: nextFrom, to: anchorTo });
+}
+
+function scrollViewToTop(smooth = false) {
+  try {
+    window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'instant' });
+  } catch (_) {
+    window.scrollTo(0, 0);
+  }
 }
 
 function renderCandlestickChart(todayOpen, isIntraday, curPrice) {
@@ -2087,13 +2122,31 @@ function renderPicksView() {
   const avgHist = hist.length ? (hist.reduce((s, x) => s + (Number(x.ret_pct) || 0), 0) / hist.length) : NaN;
   const avgCol = Number.isFinite(avgHist) ? (avgHist >= 0 ? c.up : c.down) : c.muted;
 
+  if (!isUs && !state.oracleStats && !state.oracleStatsLoading && state.workerUrl) {
+    fetchOracleStats(false);
+  }
+  const osdTop = !isUs ? state.oracleStats : null;
+  const topGrp = (osdTop && osdTop.groups && osdTop.groups.picks && Number(osdTop.groups.picks.total && osdTop.groups.picks.total.n || 0) > 0)
+    ? osdTop.groups.picks
+    : osdTop;
+  const topByC = (topGrp && Array.isArray(topGrp.byConcept)) ? topGrp.byConcept.filter(r => r && Number(r.n || 0) > 0) : [];
+  const topBestC = topByC.length
+    ? topByC.slice().sort((a, b) => (Number(b.winRate) - Number(a.winRate)) || (Number(b.avgRet) - Number(a.avgRet)))[0]
+    : null;
+  const topAllN = (osdTop && osdTop.total) ? Number(osdTop.total.n || 0) : 0;
+
   let html = switchBar + `<div class="rounded-[24px] p-4 space-y-3" style="${cardStyle}">
     <div class="min-w-0">
       <div class="text-sm font-black tracking-tight">${isUs ? `미국장 추천 종목 TOP ${picks.length}` : `국내 추천 · 일반 ${picks.length} + ETF·ETN ${etfPicks.length}`}</div>
       <div class="text-[10.5px] font-bold opacity-60 truncate mt-0.5">${pd.is_sample ? pd.updated_kst : `${pd.updated_kst} · ${isUs ? '22:40 프리장 확인용 1~3일 스윙' : '아침 프리장 전 1~2일 스윙'}`}</div>
     </div>
-    ${!isUs ? `<div class="flex items-center gap-1.5">
-      ${[['ALL', `전체 (${picks.length + etfPicks.length})`], ['STOCK', `📈 일반 종목 (${picks.length})`], ['ETF', `📦 ETF·ETN (${etfPicks.length})`]].map(([k, lbl]) => {
+    ${!isUs ? `<div class="flex items-center gap-1.5 flex-wrap">
+      ${[
+        ['ALL', `전체 (${picks.length + etfPicks.length})`],
+        ['STOCK', `📈 일반 (${picks.length})`],
+        ['ETF', `📦 ETF (${etfPicks.length})`],
+        ['STATS', `📊 갈래 성적${topAllN > 0 ? ` (${topAllN})` : ''}`],
+      ].map(([k, lbl]) => {
         const active = pFilter === k;
         return `<button type="button" data-picks-filter="${k}" class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-colors" style="background-color:${active ? (d ? '#F8FAFC' : '#111827') : c.tile}; color:${active ? (d ? '#111827' : '#FFFFFF') : c.muted}; border:1px solid ${c.border};">${lbl}</button>`;
       }).join('')}
@@ -2107,11 +2160,20 @@ function renderPicksView() {
         <div class="text-[10px] font-bold opacity-60">조건 통과</div>
         <div class="text-xs font-black mt-0.5">${fmtNum(pd.qualified_count || 0, 0)}개</div>
       </div>
-      <div class="p-2 rounded-2xl" style="${tileStyle}">
-        <div class="text-[10px] font-bold opacity-60">직전 평균</div>
+      <div ${!isUs ? 'data-picks-filter="STATS" role="button"' : ''} class="p-2 rounded-2xl ${!isUs ? 'cursor-pointer' : ''}" style="${tileStyle}">
+        <div class="text-[10px] font-bold opacity-60">직전 평균${!isUs ? ' ›' : ''}</div>
         <div class="text-xs font-black mt-0.5" style="color:${avgCol}">${Number.isFinite(avgHist) ? fmtSigned(Number(avgHist.toFixed(2)), '%') : '누적 대기'}</div>
       </div>
     </div>
+    ${(!isUs && pFilter !== 'STATS') ? `
+    <button type="button" data-picks-filter="STATS" class="w-full px-3 py-2 rounded-2xl flex items-center justify-between gap-2 text-left transition-colors" style="${tileStyle}">
+      <span class="text-[11px] font-bold truncate">
+        ${topBestC
+          ? `📊 강세 갈래 · <b>${topBestC.concept}</b> <span class="opacity-75 tabular">(${Number(topBestC.winRate).toFixed(0)}% · ${fmtSigned(Number(topBestC.avgRet || 0), '%')})</span>`
+          : `📊 갈래별 누적 성적${topAllN > 0 ? ` (${topAllN}건 집계)` : ' 보기'}`}
+      </span>
+      <span class="text-[10.5px] font-black shrink-0 opacity-75">성적표 →</span>
+    </button>` : ''}
   </div>`;
 
   const renderPickCard = (p, idx, isEtfCard) => {
@@ -2183,7 +2245,7 @@ function renderPicksView() {
     }
   }
 
-  if (!isUs) {
+  if (!isUs && pFilter === 'STATS') {
     if (!state.oracleStats && !state.oracleStatsLoading && state.workerUrl) {
       fetchOracleStats(false);
     }
@@ -2391,6 +2453,7 @@ function renderPicksView() {
     el.addEventListener('click', () => {
       state.picksFilter = el.dataset.picksFilter || 'ALL';
       renderPicksView();
+      scrollViewToTop(true);
     });
   });
   const bSt = document.getElementById('btn-refresh-stats');
@@ -2425,6 +2488,7 @@ function renderPicksView() {
       const inp = document.getElementById('stock-search-input');
       if (inp) inp.value = isUs ? code : name;
       scheduleLiveLoops();
+      scrollViewToTop(false);
       fetchStockData(code, false);
     });
   });
@@ -3579,6 +3643,11 @@ function renderAll() {
     b.style.color = on ? c.text : c.muted;
     b.style.border = `1px solid ${on ? (d ? 'rgba(255,255,255,0.14)' : '#CBD5E1') : c.border}`;
   });
+  document.querySelectorAll('.chart-zoom-btn').forEach(b => {
+    b.style.backgroundColor = c.tile;
+    b.style.color = c.text;
+    b.style.border = `1px solid ${c.border}`;
+  });
   renderCandlestickChart(todayOpen, phase === 'intraday', curPrice);
   renderContextPanel();
   renderScalpCard();
@@ -3604,8 +3673,6 @@ function renderAll() {
 
 async function fetchLiveMarketData(silent) {
   if (!state.workerUrl) return;
-  const btn = document.getElementById('btn-live-refresh');
-  if (btn) { btn.disabled = true; btn.textContent = '…'; }
   try {
     const res = await fetch(state.workerUrl.replace(/\/+$/, '') + '/live');
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3641,10 +3708,10 @@ async function fetchLiveMarketData(silent) {
     }
     renderAll();
     if (!silent) showToast('최신 시세와 야간 선행지표를 반영했습니다.');
+    return true;
   } catch (err) {
     if (!silent) showToast('실시간 연결 지연: 기본 수록 데이터로 표시합니다.', true);
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '↻'; }
+    return false;
   }
 }
 
@@ -3788,6 +3855,8 @@ function bindEvents() {
   document.querySelectorAll('.top-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const m = btn.dataset.mode;
+      const curMode = state.tab === 'SWING' ? 'SWING' : (state.tab === 'HOLDINGS' ? 'HOLDINGS' : 'DAY');
+      const sameMode = curMode === m;
       if (m === 'SWING') {
         state.tab = 'SWING';
         scheduleLiveLoops();
@@ -3817,12 +3886,15 @@ function bindEvents() {
           renderAll();
         }
       }
+      scrollViewToTop(sameMode);
     });
   });
 
   document.querySelectorAll('.main-tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.tab = btn.dataset.tab;
+      const nextTab = btn.dataset.tab;
+      const sameTab = state.tab === nextTab;
+      state.tab = nextTab;
       state.phaseOverride = null;
       state.lastTickPrice = null;
       scheduleLiveLoops();
@@ -3841,6 +3913,7 @@ function bindEvents() {
         computeActiveIndex();
         renderAll();
       }
+      scrollViewToTop(sameTab);
     });
   });
 
@@ -3850,12 +3923,60 @@ function bindEvents() {
     renderAll();
   });
 
-  document.getElementById('btn-live-refresh').addEventListener('click', () => {
-    if (state.tab === 'PICKS') fetchDailyPicks(true);
-    else if (state.tab === 'SWING') fetchSwingData(true);
-    else if (state.tab === 'HOLDINGS') { fetchHoldingsData(false); fetchSwingData(false); }
-    else if (state.tab === 'STOCK') fetchStockData(state.stockQuery);
-    else fetchLiveMarketData(false);
+  document.getElementById('btn-live-refresh').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-live-refresh');
+    if (!btn || btn.dataset.busy === '1') return;
+    if (btn._doneTimer) { clearTimeout(btn._doneTimer); btn._doneTimer = null; }
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ref-icon inline-block">↻</span>';
+    btn.classList.add('is-spinning');
+    const c = getColors();
+    const d = state.dark;
+    const tabNames = { PICKS: '추천·성적', SWING: '스윙', HOLDINGS: '보유·시세', STOCK: '종목 시세' };
+    const lbl = tabNames[state.tab] || '실시간 시세';
+    let ok = true;
+    try {
+      const jobs = [];
+      if (state.tab === 'PICKS') {
+        jobs.push(fetchDailyPicks(true), fetchOracleStats(true), fetchLiveMarketData(true).catch(() => {}));
+      } else if (state.tab === 'SWING') {
+        jobs.push(fetchSwingData(true), fetchLiveMarketData(true).catch(() => {}));
+      } else if (state.tab === 'HOLDINGS') {
+        state.holdingsLiveSwing = {};
+        state.holdingsLiveTs = 0;
+        jobs.push(fetchHoldingsData(false), fetchSwingData(true), fetchLiveMarketData(true).catch(() => {}));
+      } else if (state.tab === 'STOCK') {
+        jobs.push(fetchStockData(state.stockQuery, false), fetchLiveMarketData(true).catch(() => {}));
+      } else {
+        const liveOk = await fetchLiveMarketData(true);
+        if (liveOk === false) ok = false;
+      }
+      if (jobs.length) await Promise.all(jobs);
+    } catch (_) {
+      ok = false;
+    } finally {
+      btn.classList.remove('is-spinning');
+      btn.disabled = false;
+      btn.dataset.busy = '0';
+      const nowStr = new Date().toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (ok) {
+        btn.innerHTML = '<span class="inline-block">✓</span>';
+        btn.style.color = d ? '#34D399' : '#059669';
+        btn.style.borderColor = d ? 'rgba(52,211,153,0.45)' : 'rgba(5,150,105,0.4)';
+        showToast(`✓ ${lbl} 최신화 완료 (${nowStr})`);
+      } else {
+        btn.innerHTML = '<span class="inline-block">!</span>';
+        btn.style.color = d ? '#F87171' : '#DC2626';
+        showToast('실시간 연결 지연: 잠시 후 다시 시도해 주세요.', true);
+      }
+      btn._doneTimer = setTimeout(() => {
+        btn.innerHTML = '<span class="ref-icon inline-block">↻</span>';
+        const cc = getColors();
+        btn.style.color = cc.text;
+        btn.style.borderColor = cc.border;
+      }, 1300);
+    }
   });
 
   document.getElementById('btn-phase-switch').addEventListener('click', () => {
@@ -3937,6 +4058,13 @@ function bindEvents() {
       renderAll();
     });
   });
+
+  const zIn = document.getElementById('btn-chart-zoom-in');
+  const zOut = document.getElementById('btn-chart-zoom-out');
+  const zReset = document.getElementById('btn-chart-zoom-reset');
+  if (zIn) zIn.addEventListener('click', () => zoomTvChart('in'));
+  if (zOut) zOut.addEventListener('click', () => zoomTvChart('out'));
+  if (zReset) zReset.addEventListener('click', () => zoomTvChart('reset'));
 
   document.getElementById('btn-drawer-toggle').addEventListener('click', () => {
     state.drawerOpen = !state.drawerOpen;
@@ -4457,6 +4585,7 @@ function jumpToStockAnalysis(query) {
   const inp = document.getElementById('stock-search-input');
   if (inp) inp.value = query;
   scheduleLiveLoops();
+  scrollViewToTop(false);
   fetchStockData(query, false);
 }
 
@@ -4773,8 +4902,8 @@ function renderHoldingsView() {
     else if (sc < 0) ovBadge = '▼ [당일 정리/축소 권장]';
 
     const scMark = sc >= 40 ? '★' : (sc >= 0 ? '●' : '▼');
-    const scBg = sc >= 40 ? (d ? '#064E3B' : '#DCFCE7') : (sc < 0 ? (d ? '#4C1D24' : '#FFE4E6') : subBg);
-    const scCol = sc >= 40 ? (d ? '#6EE7B7' : '#166534') : (sc < 0 ? (d ? '#FDA4AF' : '#BE123C') : c.text);
+    const scBg = sc >= 40 ? (d ? 'rgba(16,185,129,0.14)' : 'rgba(5,150,105,0.10)') : (sc < 0 ? (d ? 'rgba(244,63,94,0.14)' : 'rgba(220,38,38,0.09)') : subBg);
+    const scCol = sc >= 40 ? (d ? '#6EE7B7' : '#059669') : (sc < 0 ? (d ? '#FCA5A5' : '#DC2626') : c.muted);
 
     // 물타기 시뮬레이터
     const simOpen = Boolean(state.holdingsSimOpen[code]);
@@ -4808,8 +4937,8 @@ function renderHoldingsView() {
             <span>매입 ${fmtManJs(buyAmt)} / 500만 (${tr.stage})</span>
             <span>${tr.nextN ? `다음 ${tr.nextN}차 ${fmtManJs(tr.nextAmt)} 가능` : '한도 도달 (추가 금지)'}</span>
           </div>
-          <div class="h-2 rounded-full overflow-hidden" style="background:${subBg};">
-            <div class="h-full rounded-full" style="width:${tr.pct}%; background:${tr.nextN ? '#2563EB' : '#D97706'};"></div>
+          <div class="h-1.5 rounded-full overflow-hidden" style="background:${subBg};">
+            <div class="h-full rounded-full" style="width:${tr.pct}%; background:${tr.nextN ? (d ? '#64748B' : '#475569') : '#D97706'};"></div>
           </div>
         </div>
 
@@ -4940,39 +5069,54 @@ function renderHoldingsView() {
       const isExit = plan.effStatus === 'EXIT';
       const isBuy = plan.effStatus === 'BUY';
       const isHot = plan.effStatus === 'OVERHEAT';
-      const bg = isExit ? (d ? '#7F1D1D' : '#FEE2E2') : (isBuy ? (d ? '#064E3B' : '#DCFCE7') : (isHot ? (d ? '#78350F' : '#FEF3C7') : subBg));
-      const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isBuy ? (d ? '#6EE7B7' : '#166534') : (isHot ? (d ? '#FCD34D' : '#92400E') : c.text));
+      // 미니멀 톤: 원색 띠 대신 차분한 무채색 표면 + 상태 점(dot)과 절제된 포인트 텍스트
+      const stripBg = d ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)';
+      const dotCol = isExit ? (d ? '#F87171' : '#DC2626') : (isBuy ? (d ? '#34D399' : '#059669') : (isHot ? (d ? '#FBBF24' : '#D97706') : (d ? '#94A3B8' : '#64748B')));
+      const fg = isExit ? (d ? '#FCA5A5' : '#B91C1C') : (isHot ? (d ? '#FDE68A' : '#B45309') : c.text);
       const dlt = sw.score_delta !== null && sw.score_delta !== undefined && sw.score_delta !== 0 ? ` (${sw.score_delta > 0 ? '+' : ''}${sw.score_delta})` : '';
       const headLbl = sw.isLiveComputed
-        ? `📈 실시간 기준 · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`
-        : `📈 스윙 ${sw.score}점${dlt} · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`;
+        ? `실시간 · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`
+        : `스윙 ${sw.score}점${dlt} · ${escHoldHtml(plan.effStatusLbl)}${escHoldHtml(plan.effExtra)}`;
 
-      const box1Html = (isLongTerm && plan.severeDanger)
-        ? `<div class="text-[9px] font-bold opacity-60">추가매수</div>
+      const isPeakAlert = String(plan.tpTitle || '').includes('고점 경계 진입');
+      const isDangerExit = isLongTerm && plan.severeDanger;
+      const isPeakGuard = String(plan.slTitle || '').includes('고점 지킴선');
+      const tpValCol = isPeakAlert
+        ? (d ? '#FBBF24' : '#D97706')
+        : (isDangerExit ? (d ? '#FCA5A5' : '#DC2626') : c.text);
+      const slValCol = isDangerExit
+        ? (d ? '#FCA5A5' : '#DC2626')
+        : (isPeakGuard ? (d ? '#FBBF24' : '#D97706') : c.text);
+
+      const box1Html = isDangerExit
+        ? `<div class="text-[9px] font-bold opacity-55">추가매수</div>
            <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FCA5A5' : '#DC2626'};">보류 권장</div>
-           <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">추세 회복 후</div>`
-        : `<div class="text-[9px] font-bold opacity-60">20일선 추가매수</div>
-           <div class="font-black mt-0.5 leading-tight">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>`;
+           <div class="text-[8.5px] font-bold opacity-55 mt-0.5 truncate">추세 회복 후</div>`
+        : `<div class="text-[9px] font-bold opacity-55">20일선 추가매수</div>
+           <div class="font-black mt-0.5 leading-tight" style="color:${c.text};">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>`;
 
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
-          <div class="px-2 py-1 rounded-lg flex items-center justify-between gap-2 text-[10.5px] font-black" style="background:${bg}; color:${fg};">
-            <span class="truncate">${headLbl}</span>
-            <span class="text-[9.5px] opacity-75 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
+          <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${borderCol}; color:${fg};">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${dotCol};"></span>
+              <span class="truncate">${headLbl}</span>
+            </span>
+            <span class="text-[9.5px] font-bold opacity-60 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
           </div>
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
-            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+            <div class="p-2 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
               ${box1Html}
             </div>
-            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">${plan.tpTitle}</div>
-              <div class="font-black mt-0.5 leading-tight" style="color:${d ? '#FB7185' : '#DC2626'};">${plan.tp1Px > 0 ? fmtSwingPx(plan.tp1Px, isUs) : '-'}</div>
-              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(plan.tpPnlTxt)}</div>
+            <div class="p-2 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+              <div class="text-[9px] font-bold opacity-55">${plan.tpTitle}</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${tpValCol};">${plan.tp1Px > 0 ? fmtSwingPx(plan.tp1Px, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-55 mt-0.5 truncate">${escHoldHtml(plan.tpPnlTxt)}</div>
             </div>
-            <div class="p-1.5 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
-              <div class="text-[9px] font-bold opacity-60">${plan.slTitle}</div>
-              <div class="font-black mt-0.5 leading-tight" style="color:${plan.slColor};">${plan.slPx > 0 ? fmtSwingPx(plan.slPx, isUs) : '-'}</div>
-              <div class="text-[8.5px] font-bold opacity-65 mt-0.5 truncate">${escHoldHtml(plan.slSub)}</div>
+            <div class="p-2 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
+              <div class="text-[9px] font-bold opacity-55">${plan.slTitle}</div>
+              <div class="font-black mt-0.5 leading-tight" style="color:${slValCol};">${plan.slPx > 0 ? fmtSwingPx(plan.slPx, isUs) : '-'}</div>
+              <div class="text-[8.5px] font-bold opacity-55 mt-0.5 truncate">${escHoldHtml(plan.slSub)}</div>
             </div>
           </div>
         </div>`;
@@ -4982,17 +5126,17 @@ function renderHoldingsView() {
       outHtml += relEvs.slice(0, 2).map(({ ev, dDay }) => {
         const dLbl = dDay === 0 ? 'D-Day' : `D-${dDay}`;
         const evExit = buildEventExitGuide(ev, dDay, holdEvHistMap[String(ev.id)], []);
-        const hiBorder = evExit.inSellWindow ? (d ? 'rgba(251,113,133,0.55)' : '#FDA4AF') : borderCol;
-        const hiBg = evExit.inSellWindow ? (d ? 'rgba(244,63,94,0.12)' : '#FFF1F2') : subBg;
-        const tagCol = evExit.tone === 'warn' ? (d ? '#FCD34D' : '#B45309') : (evExit.tone === 'good' ? (d ? '#6EE7B7' : '#047857') : c.text);
+        const hiBorder = evExit.inSellWindow ? (d ? 'rgba(251,113,133,0.45)' : '#FDA4AF') : borderCol;
+        const hiBg = evExit.inSellWindow ? (d ? 'rgba(244,63,94,0.08)' : '#FFF1F2') : subBg;
+        const tagCol = evExit.inSellWindow ? (d ? '#FCA5A5' : '#BE123C') : c.muted;
         return `
           <div class="mt-2 rounded-2xl p-2.5 space-y-1 text-[10.5px] leading-relaxed" style="background:${hiBg}; border:1px solid ${hiBorder};">
             <div class="flex items-center justify-between gap-1.5 flex-wrap">
-              <span class="font-black truncate">🗓 ${escHoldHtml(ev.title)} <span class="opacity-70 tabular">(${dLbl} · ${escHoldHtml(String(ev.event_date || '').slice(5))})</span></span>
-              ${evExit.inSellWindow ? `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-black" style="background:${d ? 'rgba(244,63,94,0.25)' : '#FFE4E6'}; color:${d ? '#FDA4AF' : '#BE123C'};">🔔 매도 창구</span>` : (evExit.winTxt ? `<span class="text-[9.5px] font-black tabular opacity-80" style="color:${tagCol};">창구 ${escHoldHtml(evExit.winTxt)}</span>` : '')}
+              <span class="font-black truncate">🗓 ${escHoldHtml(ev.title)} <span class="opacity-65 tabular">(${dLbl} · ${escHoldHtml(String(ev.event_date || '').slice(5))})</span></span>
+              ${evExit.inSellWindow ? `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-black" style="background:${d ? 'rgba(244,63,94,0.2)' : '#FFE4E6'}; color:${d ? '#FCA5A5' : '#BE123C'};">매도 창구</span>` : (evExit.winTxt ? `<span class="text-[9.5px] font-bold tabular opacity-70" style="color:${tagCol};">창구 ${escHoldHtml(evExit.winTxt)}</span>` : '')}
             </div>
-            <div class="text-[10px] font-bold opacity-85" style="color:${tagCol};">${escHoldHtml(evExit.patternTxt)}</div>
-            <div class="text-[10px] font-bold">→ ${escHoldHtml(evExit.actionTxt)}</div>
+            <div class="text-[10px] font-semibold opacity-75">${escHoldHtml(evExit.patternTxt)}</div>
+            <div class="text-[10px] font-bold opacity-90">→ ${escHoldHtml(evExit.actionTxt)}</div>
           </div>`;
       }).join('');
     }
@@ -6371,6 +6515,7 @@ function renderSwingView() {
         const inp = document.getElementById('stock-search-input');
         if (inp) inp.value = name;
         scheduleLiveLoops();
+        scrollViewToTop(false);
         fetchStockData(code, false);
       });
     });
