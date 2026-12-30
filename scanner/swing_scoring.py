@@ -66,6 +66,7 @@ def pct_return(values, n: int):
 def score_trend_ma(closes):
     """1) 추세 및 정배열 (30점 만점)"""
     cur = closes[-1]
+    ma10 = sma(closes, 10)
     ma20 = sma(closes, 20)
     ma60 = sma(closes, 60)
     ma120 = sma(closes, 120) if len(closes) >= 120 else sma(closes, len(closes))
@@ -101,6 +102,7 @@ def score_trend_ma(closes):
     return {
         "score": round(min(30.0, max(0.0, pts)), 1),
         "max": 30,
+        "ma10": round(ma10, 1) if ma10 else None,
         "ma20": round(ma20, 1) if ma20 else None,
         "ma60": round(ma60, 1) if ma60 else None,
         "ma120": round(ma120, 1) if ma120 else None,
@@ -544,6 +546,7 @@ def compute_swing_score(
             "consensus": fn_res["score"] if fn_res else None,
         },
         "metrics": {
+            "ma10": t_res["ma10"],
             "ma20": t_res["ma20"],
             "ma60": t_res["ma60"],
             "ma120": t_res["ma120"],

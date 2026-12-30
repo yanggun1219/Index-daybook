@@ -341,6 +341,7 @@ def compute_us_swing_score(
     prev_c = closes[-2] if len(closes) >= 2 else cur
     pct = round(((cur / prev_c) - 1.0) * 100.0, 2) if prev_c > 0 else 0.0
 
+    ma10 = sma(closes, 10)
     ma20 = sma(closes, 20)
     ma60 = sma(closes, 60)
     ma120 = sma(closes, 120) if len(closes) >= 120 else None
@@ -529,6 +530,10 @@ def compute_us_swing_score(
             "consensus": None,
         },
         "metrics": {
+            "ma10": round(ma10, 2) if ma10 else None,
+            "ma20": round(ma20, 2) if ma20 else None,
+            "ma60": round(ma60, 2) if ma60 else None,
+            "ma120": round(ma120, 2) if ma120 else None,
             "above_ma60": above_ma60,
             "dist_ma60_pct": dist_ma60,
             "disp20_pct": disp20,

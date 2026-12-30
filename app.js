@@ -672,6 +672,7 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
   const mt = (sw && sw.metrics) || {};
   const curPx = liveCurP > 0 ? liveCurP : Number((sw && sw.price) || 0);
   const ma20 = Number(mt.ma20 || 0);
+  const ma10 = Number(mt.ma10 || 0) || (curPx > 0 && ma20 > 0 ? (curPx + ma20) / 2 : 0);
   const ma60 = Number(mt.ma60 || 0);
   const ma120 = Number(mt.ma120 || 0);
   const atr14 = Math.max(1.2, Math.min(6.5, Number(mt.atr14_pct || 2.8)));
@@ -681,6 +682,9 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
   const scoreVal = Number(sw && sw.score);
   const scoreDelta = Number((sw && sw.score_delta) || 0);
   const fmtR = (v, mode) => isUs ? Number(v.toFixed(2)) : roundKrxJs(v, mode);
+  const overheatPct = Math.max(11.0, Math.min(17.0, atr14 * 4.5));
+  const overheat20 = ma20 > 0 ? fmtR(ma20 * (1 + overheatPct / 100), 'down') : 0;
+  const pnlCur = (avgP > 0 && curPx > 0) ? ((curPx / avgP) - 1) * 100 : 0;
 
   const below120 = ma120 > 0 && curPx > 0 && curPx < ma120;
   const below60 = ma60 > 0 && curPx > 0 && curPx < ma60;
@@ -737,22 +741,50 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
     return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
   };
 
+  const inPeakZone = isLongTerm && !severeDanger && curPx > 0
+    && ((overheat20 > 0 && curPx >= overheat20 && pnlCur >= 8.0) || (pnlCur >= 18.0 && disp20 >= 11.0));
+
   let tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
-  // 장기·미국 보유 중 안심/수익 구간(위험 신호 없음) → 종목당 소수정예 기준: '전량 TS 전환' vs '전량 익절 목표' 2분화
-  if (isLongTerm && !severeDanger && !isModestExit) {
-    const isStrongTrend = !inEventSellWindow
-      && disp20 < 15.0
-      && effStatus !== 'OVERHEAT'
-      && ((Number.isFinite(scoreVal) && scoreVal >= 75 && !below60) || (sw.isLiveComputed && effStatus === 'BUY'));
-    if (isStrongTrend) {
-      tpTitle = '전량 TS 전환';
-      tpShort = 'TS전환';
-      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · -${tsDropPct}% TS` : `고점 -${tsDropPct}% TS`;
-    } else {
+  // 장기·미국 보유(소수정예 전량 관리 기준):
+  // 1) 위험 신호 구간 → 50% 분할 대신 현실적 반등 목표가에서 '반등 전량 탈출'
+  // 2) 안전·수익 구간 → 데이터 기반 '고점 경계선' (과열 진입 시 '🔥 고점 경계 진입')
+  if (isLongTerm && severeDanger) {
+    const floorExit = Math.max(avgP > 0 ? avgP * 1.03 : 0, curPx > 0 ? curPx * 1.03 : 0);
+    const capRebound = avgP > 0 ? fmtR(avgP * (1 + Math.max(6.0, Math.min(12.0, atr14 * 2.5)) / 100), 'up') : tp1Px;
+    const reboundCands = [
+      tp1Px > 0 ? tp1Px : 0,
+      (ma60 > 0 && (avgP <= 0 || ma60 >= avgP * 1.02) && ma60 >= curPx * 1.02) ? fmtR(ma60, 'down') : 0,
+      capRebound > 0 ? capRebound : 0,
+    ].filter(v => v > 0);
+    if (reboundCands.length) {
+      tp1Px = fmtR(Math.max(floorExit, Math.min(...reboundCands)), 'up');
+    }
+    tpTitle = '반등 전량 탈출';
+    tpShort = '반등탈출';
+    tp1Note = '위험구간 교체';
+    tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · 전량교체` : '반등 시 전량교체';
+  } else if (isLongTerm && !severeDanger && !isModestExit) {
+    if (inEventSellWindow) {
       tpTitle = '전량 익절 목표';
       tpShort = '전량익절';
-      const exitTag = inEventSellWindow ? '이벤트 창구' : '통교체';
-      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · ${exitTag}` : exitTag;
+      tp1Note = '이벤트 창구';
+      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · 이벤트 창구` : '이벤트 창구';
+    } else if (inPeakZone) {
+      tpTitle = '🔥 고점 경계 진입';
+      tpShort = '고점경계';
+      tp1Px = fmtR(Math.max(curPx, overheat20), 'down');
+      tp1Note = '고점 과열 주의';
+      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · 매도 검토` : '과열 구간 매도검토';
+    } else {
+      const peakFloor = Math.max(curPx * 1.03, avgP > 0 ? avgP * 1.08 : 0);
+      const peakCands = [tp1Px];
+      if (overheat20 >= peakFloor) peakCands.push(overheat20);
+      const chosenPeak = Math.min(...peakCands.filter(v => v > 0));
+      if (chosenPeak > 0) tp1Px = chosenPeak;
+      tpTitle = '고점 경계선';
+      tpShort = '고점경계';
+      tp1Note = (overheat20 > 0 && tp1Px === overheat20) ? '이격·고점 경계' : (tp1Note || '이격·고점 경계');
+      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · 넘으면 매도검토` : '넘으면 매도검토';
     }
   }
 
@@ -762,7 +794,14 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
   let slColor = isDark ? '#60A5FA' : '#2563EB';
   let slSub = '종가 이탈';
 
-  if (avgP > 0 && curPx > stop60 && stop60 > avgP * 1.005) {
+  // 단계별 방어선: 고점권 10일선(🔥 고점 지킴선) → 60일선(수익 지킴선) → 120일선(안심 기준선) / 위험 시 손절 기준선
+  if (isLongTerm && !severeDanger && avgP > 0 && (inPeakZone || pnlCur >= 15.0) && ma10 > avgP * 1.03 && curPx > ma10) {
+    slTitle = '🔥 고점 지킴선';
+    slShort = '고점지킴';
+    slPx = fmtR(ma10, 'down');
+    slColor = isDark ? '#FB923C' : '#EA580C';
+    slSub = `${pctFromAvg(slPx)} · 10일선 이탈매도`;
+  } else if (avgP > 0 && curPx > stop60 && stop60 > avgP * 1.005) {
     slTitle = '수익 지킴선';
     slShort = '수익지킴';
     slPx = stop60;
@@ -4431,6 +4470,7 @@ function computeLiveSwingFromRows(code, payload, isUs) {
 
   const cur = closes[closes.length - 1];
   const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const ma10 = avg(closes.slice(-10));
   const ma20 = avg(closes.slice(-20));
   const ma60 = closes.length >= 60 ? avg(closes.slice(-60)) : avg(closes);
   const ma120 = closes.length >= 120 ? avg(closes.slice(-120)) : ma60;
@@ -4502,7 +4542,7 @@ function computeLiveSwingFromRows(code, payload, isUs) {
     tp1_note: tp1Note,
     stop_ma60: stop60,
     isLiveComputed: true,
-    metrics: { ma20, ma60, ma120, disp20_pct: disp20, dd52_pct: dd52, atr14_pct: Number(atr14.toFixed(2)) },
+    metrics: { ma10, ma20, ma60, ma120, disp20_pct: disp20, dd52_pct: dd52, atr14_pct: Number(atr14.toFixed(2)) },
   };
 }
 
