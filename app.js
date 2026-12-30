@@ -668,13 +668,15 @@ function findKbHoldingForCode(cd) {
   return null;
 }
 
-function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLongTerm = false, isDark = false) {
+function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLongTerm = false, isDark = false, inEventSellWindow = false) {
   const mt = (sw && sw.metrics) || {};
   const curPx = liveCurP > 0 ? liveCurP : Number((sw && sw.price) || 0);
   const ma20 = Number(mt.ma20 || 0);
   const ma60 = Number(mt.ma60 || 0);
   const ma120 = Number(mt.ma120 || 0);
   const atr14 = Math.max(1.2, Math.min(6.5, Number(mt.atr14_pct || 2.8)));
+  const tsDropPct = Number(Math.max(3.5, Math.min(8.0, atr14 * 1.8)).toFixed(1));
+  const disp20 = Number(mt.disp20_pct || 0);
   const pocPx = Number((sw && sw.poc_price) || mt.poc_price || 0);
   const scoreVal = Number(sw && sw.score);
   const scoreDelta = Number((sw && sw.score_delta) || 0);
@@ -718,6 +720,7 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
 
   let tpTitle = '1차 익절(50%)';
   let tpShort = '1차익절';
+  let isModestExit = false;
   if (isLongTerm && avgP > 0 && (!(tp1Px > avgP * 1.02))) {
     const minGainPct = Math.min(9.0, Math.max(3.0, atr14 * 1.5));
     const baseTarget = Math.max(ma20 > avgP * 1.02 ? ma20 : 0, avgP * (1 + minGainPct / 100));
@@ -725,6 +728,7 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
     tp1Note = '본전+약수익';
     tpTitle = '약수익 탈출';
     tpShort = '약수익탈출';
+    isModestExit = true;
   }
 
   const pctFromAvg = (px) => {
@@ -732,6 +736,25 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
     const p = ((px / avgP) - 1) * 100;
     return `평단 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
   };
+
+  let tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
+  // 장기·미국 보유 중 안심/수익 구간(위험 신호 없음) → 종목당 소수정예 기준: '전량 TS 전환' vs '전량 익절 목표' 2분화
+  if (isLongTerm && !severeDanger && !isModestExit) {
+    const isStrongTrend = !inEventSellWindow
+      && disp20 < 15.0
+      && effStatus !== 'OVERHEAT'
+      && ((Number.isFinite(scoreVal) && scoreVal >= 75 && !below60) || (sw.isLiveComputed && effStatus === 'BUY'));
+    if (isStrongTrend) {
+      tpTitle = '전량 TS 전환';
+      tpShort = 'TS전환';
+      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · -${tsDropPct}% TS` : `고점 -${tsDropPct}% TS`;
+    } else {
+      tpTitle = '전량 익절 목표';
+      tpShort = '전량익절';
+      const exitTag = inEventSellWindow ? '이벤트 창구' : '통교체';
+      tpPnlTxt = (avgP > 0 && tp1Px > 0) ? `${pctFromAvg(tp1Px)} · ${exitTag}` : exitTag;
+    }
+  }
 
   let slTitle = '60일선 손절';
   let slShort = '60일손절';
@@ -785,10 +808,9 @@ function computeSwingActionPlan(sw, avgP = 0, liveCurP = 0, isUs = false, isLong
     slSub = avgP > 0 ? pctFromAvg(slPx) : '종가 이탈';
   }
 
-  const tpPnlTxt = (avgP > 0 && tp1Px > 0) ? pctFromAvg(tp1Px) : (tp1Note || '50% 익절');
   return {
     effStatus, effStatusLbl, effExtra, severeDanger,
-    tp1Px, tp1Note, tpTitle, tpShort, tpPnlTxt,
+    tp1Px, tp1Note, tpTitle, tpShort, tpPnlTxt, tsDropPct,
     slPx, slTitle, slShort, slColor, slSub, pocPx,
   };
 }
@@ -4871,7 +4893,10 @@ function renderHoldingsView() {
 
     let outHtml = '';
     if (sw) {
-      const plan = computeSwingActionPlan(sw, avgP, liveCurP, isUs, isLongTerm, d);
+      const inEvSell = relEvs.some(({ ev, dDay }) => {
+        try { return Boolean(buildEventExitGuide(ev, dDay, holdEvHistMap[String(ev.id)], []).inSellWindow); } catch (_) { return false; }
+      });
+      const plan = computeSwingActionPlan(sw, avgP, liveCurP, isUs, isLongTerm, d, inEvSell);
       const isExit = plan.effStatus === 'EXIT';
       const isBuy = plan.effStatus === 'BUY';
       const isHot = plan.effStatus === 'OVERHEAT';
