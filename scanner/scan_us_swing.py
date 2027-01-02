@@ -18,6 +18,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
+try:
+    from sec_edgar import audit_us_ticker_sec, load_ticker_cik_map
+except ImportError:
+    from scanner.sec_edgar import audit_us_ticker_sec, load_ticker_cik_map
+
 KST = timezone(timedelta(hours=9))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
@@ -722,6 +727,82 @@ def compute_us_past_event_reviews(events_path: Path, rows_by_code: dict) -> dict
             }
     return out
 
+def apply_us_sec_audit(scored: list[dict], audit_limit: int = 55) -> int:
+    """상위 미국 스윙 후보(최대 audit_limit개)에 SEC EDGAR 공식 공시·Form 4 내부자 매매 검증 반영."""
+    if not scored:
+        return 0
+    cik_map = load_ticker_cik_map()
+    if not cik_map:
+        return 0
+
+    targets = scored[:audit_limit]
+    audited = 0
+
+    def _audit_one(item: dict):
+        tk = item.get("code") or ""
+        try:
+            sec = audit_us_ticker_sec(tk, lookback_days=21, form4_days=30, max_form4=4)
+        except Exception:
+            sec = None
+        return item, sec
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(_audit_one, it) for it in targets]
+        for f in as_completed(futs):
+            item, sec = f.result()
+            if not isinstance(sec, dict):
+                continue
+            audited += 1
+            adj = int(sec.get("score_adj") or 0)
+            st = str(sec.get("status") or "CLEAN")
+            summary = str(sec.get("summary") or "")
+
+            item["sec"] = {
+                "status": st,
+                "badge": str(sec.get("badge") or ""),
+                "summary": summary,
+                "score_adj": adj,
+                "filing_url": str(sec.get("filing_url") or ""),
+            }
+
+            if adj != 0:
+                old_score = int(item.get("score") or 0)
+                new_score = max(0, min(100, old_score + adj))
+                diff = new_score - old_score
+                item["score"] = new_score
+                if item.get("score_delta") is not None:
+                    item["score_delta"] = int(item["score_delta"]) + diff
+
+            mt = item.get("metrics") or {}
+            above_ma60 = bool(mt.get("above_ma60"))
+            disp20 = float(mt.get("disp20_pct") or 0.0)
+
+            if st == "DANGER":
+                item["status"] = "EXIT"
+                item["status_label"] = "▼ 공시 위험"
+                item["exit_reason"] = f"SEC {summary}" if summary else "SEC 치명 공시 감지"
+                print(f"      [SEC-DANGER] {item['code']}: {summary}")
+            elif st == "CAUTION" and adj <= -10:
+                if item.get("status") == "BUY":
+                    item["status"] = "HOLD"
+                    item["status_label"] = "● 공시 주의"
+                if summary and not item.get("exit_reason"):
+                    item["exit_reason"] = f"SEC {summary}"
+                print(f"      [SEC-WARN] {item['code']} ({adj:+d}): {summary}")
+            elif st == "CAUTION" and summary:
+                if item.get("status") == "BUY" and int(item.get("score") or 0) < 75:
+                    item["status"] = "HOLD"
+                    item["status_label"] = "● 추세 유지"
+                print(f"      [SEC-NOTE] {item['code']} ({adj:+d}): {summary}")
+            elif st == "POSITIVE":
+                if item.get("status") == "HOLD" and above_ma60 and disp20 < 15.0 and int(item.get("score") or 0) >= 75:
+                    item["status"] = "BUY"
+                    item["status_label"] = "★ 진입 고려"
+                print(f"      [SEC+] {item['code']} ({adj:+d}): {summary}")
+
+    return audited
+
+
 def main():
     out_path = Path(os.environ.get("SWING_US_OUT_PATH", "swing_us.json"))
     events_path = Path(os.environ.get("EVENTS_IN_PATH", "events.json"))
@@ -785,6 +866,9 @@ def main():
         return
 
     scored.sort(key=lambda x: (x["score"], x["metrics"].get("rs60_pct") or 0), reverse=True)
+    print(f"[2.5/3] Auditing top {min(55, len(scored))} US swing candidates against SEC EDGAR (8-K · Offerings · Form 4)...")
+    sec_audited = apply_us_sec_audit(scored, audit_limit=55)
+    scored.sort(key=lambda x: (x["score"], x["metrics"].get("rs60_pct") or 0), reverse=True)
     by_code = {x["code"]: x for x in scored}
     now_kst = datetime.now(KST)
 
@@ -793,6 +877,7 @@ def main():
         "currency": "USD",
         "scan_date": now_kst.strftime("%Y-%m-%d"),
         "updated_kst": now_kst.strftime("%Y-%m-%d %H:%M KST"),
+        "sec_audited_count": sec_audited,
         "market_regime": {
             "benchmark": "SPY (S&P 500)",
             "price": round(bench_cur, 2),

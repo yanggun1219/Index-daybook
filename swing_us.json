@@ -1,8 +1,9 @@
 {
   "market": "US",
   "currency": "USD",
-  "scan_date": "2027-01-01",
-  "updated_kst": "2027-01-01 12:00 KST",
+  "scan_date": "2027-01-02",
+  "updated_kst": "2027-01-02 11:34 KST",
+  "sec_audited_count": 55,
   "market_regime": {
     "benchmark": "SPY (S&P 500)",
     "price": 723.41,
@@ -62,6 +63,13 @@
         "poc_dist_pct": 45.22,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001327567"
       }
     },
     {
@@ -112,6 +120,13 @@
         "poc_dist_pct": 1.13,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001551152"
       }
     },
     {
@@ -162,6 +177,13 @@
         "poc_dist_pct": 6.99,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000040533"
       }
     },
     {
@@ -212,6 +234,13 @@
         "poc_dist_pct": 70.92,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001070235"
       }
     },
     {
@@ -262,6 +291,13 @@
         "poc_dist_pct": 28.36,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000872589"
       }
     },
     {
@@ -312,6 +348,13 @@
         "poc_dist_pct": 1.47,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001403161"
       }
     },
     {
@@ -362,6 +405,13 @@
         "poc_dist_pct": 17.99,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000936468"
       }
     },
     {
@@ -412,6 +462,13 @@
         "poc_dist_pct": 6.26,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001639920"
       }
     },
     {
@@ -462,6 +519,13 @@
         "poc_dist_pct": 4.78,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000097745"
       }
     },
     {
@@ -512,6 +576,13 @@
         "poc_dist_pct": 21.22,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001321655"
       }
     },
     {
@@ -562,6 +633,13 @@
         "poc_dist_pct": 17.87,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001141391"
       }
     },
     {
@@ -612,6 +690,13 @@
         "poc_dist_pct": 0.38,
         "poc_role": "매물집중",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000318154"
       }
     },
     {
@@ -662,6 +747,13 @@
         "poc_dist_pct": 8.18,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000101829"
       }
     },
     {
@@ -712,6 +804,13 @@
         "poc_dist_pct": 5.97,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000313616"
       }
     },
     {
@@ -762,6 +861,13 @@
         "poc_dist_pct": 55.28,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001751008"
       }
     },
     {
@@ -812,6 +918,13 @@
         "poc_dist_pct": 4.55,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001018724"
       }
     },
     {
@@ -862,56 +975,13 @@
         "poc_dist_pct": 6.82,
         "poc_role": "지지",
         "is_squeeze": true
-      }
-    },
-    {
-      "code": "AVGO",
-      "name": "브로드컴",
-      "market": "US",
-      "currency": "USD",
-      "sector": "AI·반도체",
-      "profile": "v1_us_volume",
-      "price": 386.85,
-      "pct": -1.74,
-      "score": 76,
-      "score_delta": 0,
-      "status": "BUY",
-      "status_label": "★ 진입 고려",
-      "exit_reason": "",
-      "is_squeeze": false,
-      "poc_price": 351.4,
-      "poc_role": "지지",
-      "add_buy_lo": 351.92,
-      "add_buy_hi": 370.47,
-      "tp1_price": 495.01,
-      "tp1_pct": 28.0,
-      "tp1_note": "52주 고점 저항",
-      "stop_ma60": 337.61,
-      "breakdown": {
-        "trend": 30.0,
-        "rs": 17.0,
-        "high52": 4.9,
-        "flow": 20.0,
-        "regime": 4.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 394.95,
-        "ma20": 364.08,
-        "ma60": 344.08,
-        "ma120": 359.39,
-        "above_ma60": true,
-        "dist_ma60_pct": 12.43,
-        "disp20_pct": 6.25,
-        "atr14_pct": 4.18,
-        "dd52_pct": -21.85,
-        "rs60_pct": 10.08,
-        "vol_ratio_20d": 2.83,
-        "up_days_20d": 12,
-        "poc_price": 351.4,
-        "poc_dist_pct": 10.09,
-        "poc_role": "지지",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001133421"
       }
     },
     {
@@ -962,56 +1032,13 @@
         "poc_dist_pct": 24.03,
         "poc_role": "지지",
         "is_squeeze": false
-      }
-    },
-    {
-      "code": "COST",
-      "name": "코스트코",
-      "market": "US",
-      "currency": "USD",
-      "sector": "소비재",
-      "profile": "v1_us_volume",
-      "price": 1051.37,
-      "pct": -0.23,
-      "score": 73,
-      "score_delta": 0,
-      "status": "HOLD",
-      "status_label": "● 추세 유지",
-      "exit_reason": "",
-      "is_squeeze": true,
-      "poc_price": 901.14,
-      "poc_role": "지지",
-      "add_buy_lo": 1042.13,
-      "add_buy_hi": 1065.23,
-      "tp1_price": 1145.99,
-      "tp1_pct": 9.0,
-      "tp1_note": "위험대비 2배(2R)",
-      "stop_ma60": 1034.55,
-      "breakdown": {
-        "trend": 23.0,
-        "rs": 21.3,
-        "high52": 14.0,
-        "flow": 9.2,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 1045.25,
-        "ma20": 1054.68,
-        "ma60": 1042.9,
-        "ma120": 987.77,
-        "above_ma60": true,
-        "dist_ma60_pct": 0.81,
-        "disp20_pct": -0.31,
-        "atr14_pct": 1.49,
-        "dd52_pct": -6.43,
-        "rs60_pct": 19.51,
-        "vol_ratio_20d": 0.92,
-        "up_days_20d": 9,
-        "poc_price": 901.14,
-        "poc_dist_pct": 16.67,
-        "poc_role": "지지",
-        "is_squeeze": true
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001857816"
       }
     },
     {
@@ -1062,6 +1089,13 @@
         "poc_dist_pct": 16.46,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001535527"
       }
     },
     {
@@ -1112,6 +1146,70 @@
         "poc_dist_pct": 1.02,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001035267"
+      }
+    },
+    {
+      "code": "AVGO",
+      "name": "브로드컴",
+      "market": "US",
+      "currency": "USD",
+      "sector": "AI·반도체",
+      "profile": "v1_us_volume",
+      "price": 386.85,
+      "pct": -1.74,
+      "score": 71,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": false,
+      "poc_price": 351.4,
+      "poc_role": "지지",
+      "add_buy_lo": 351.92,
+      "add_buy_hi": 370.47,
+      "tp1_price": 495.01,
+      "tp1_pct": 28.0,
+      "tp1_note": "52주 고점 저항",
+      "stop_ma60": 337.61,
+      "breakdown": {
+        "trend": 30.0,
+        "rs": 17.0,
+        "high52": 4.9,
+        "flow": 20.0,
+        "regime": 4.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 394.95,
+        "ma20": 364.08,
+        "ma60": 344.08,
+        "ma120": 359.39,
+        "above_ma60": true,
+        "dist_ma60_pct": 12.43,
+        "disp20_pct": 6.25,
+        "atr14_pct": 4.18,
+        "dd52_pct": -21.85,
+        "rs60_pct": 10.08,
+        "vol_ratio_20d": 2.83,
+        "up_days_20d": 12,
+        "poc_price": 351.4,
+        "poc_dist_pct": 10.09,
+        "poc_role": "지지",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $25.9M",
+        "summary": "최근 30일 비계획 임원 장내매도 $25.9M (3명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016826000102/0001730168-26-000102-index.htm"
       }
     },
     {
@@ -1162,6 +1260,13 @@
         "poc_dist_pct": 8.93,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000732717"
       }
     },
     {
@@ -1212,6 +1317,70 @@
         "poc_dist_pct": 8.67,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000040545"
+      }
+    },
+    {
+      "code": "COST",
+      "name": "코스트코",
+      "market": "US",
+      "currency": "USD",
+      "sector": "소비재",
+      "profile": "v1_us_volume",
+      "price": 1051.37,
+      "pct": -0.23,
+      "score": 68,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": true,
+      "poc_price": 901.14,
+      "poc_role": "지지",
+      "add_buy_lo": 1042.13,
+      "add_buy_hi": 1065.23,
+      "tp1_price": 1145.99,
+      "tp1_pct": 9.0,
+      "tp1_note": "위험대비 2배(2R)",
+      "stop_ma60": 1034.55,
+      "breakdown": {
+        "trend": 23.0,
+        "rs": 21.3,
+        "high52": 14.0,
+        "flow": 9.2,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 1045.25,
+        "ma20": 1054.68,
+        "ma60": 1042.9,
+        "ma120": 987.77,
+        "above_ma60": true,
+        "dist_ma60_pct": 0.81,
+        "disp20_pct": -0.31,
+        "atr14_pct": 1.49,
+        "dd52_pct": -6.43,
+        "rs60_pct": 19.51,
+        "vol_ratio_20d": 0.92,
+        "up_days_20d": 9,
+        "poc_price": 901.14,
+        "poc_dist_pct": 16.67,
+        "poc_role": "지지",
+        "is_squeeze": true
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $4.7M",
+        "summary": "최근 30일 비계획 임원 장내매도 $4.7M (3명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/909832/000090983226000197/0000909832-26-000197-index.htm"
       }
     },
     {
@@ -1262,6 +1431,13 @@
         "poc_dist_pct": 38.87,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0002074973"
       }
     },
     {
@@ -1312,6 +1488,13 @@
         "poc_dist_pct": -3.61,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001326801"
       }
     },
     {
@@ -1362,6 +1545,13 @@
         "poc_dist_pct": 3.81,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001648257"
       }
     },
     {
@@ -1412,56 +1602,13 @@
         "poc_dist_pct": 16.09,
         "poc_role": "지지",
         "is_squeeze": false
-      }
-    },
-    {
-      "code": "TSLA",
-      "name": "테슬라",
-      "market": "US",
-      "currency": "USD",
-      "sector": "EV·로봇",
-      "profile": "v1_us_volume",
-      "price": 389.99,
-      "pct": 0.63,
-      "score": 65,
-      "score_delta": 0,
-      "status": "HOLD",
-      "status_label": "● 추세 유지",
-      "exit_reason": "",
-      "is_squeeze": false,
-      "poc_price": 363.55,
-      "poc_role": "지지",
-      "add_buy_lo": 369.49,
-      "add_buy_hi": 385.12,
-      "tp1_price": 425.09,
-      "tp1_pct": 9.0,
-      "tp1_note": "위험대비 2배(2R)",
-      "stop_ma60": 376.73,
-      "breakdown": {
-        "trend": 25.0,
-        "rs": 16.8,
-        "high52": 8.1,
-        "flow": 9.2,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 388.82,
-        "ma20": 379.74,
-        "ma60": 382.53,
-        "ma120": 367.46,
-        "above_ma60": true,
-        "dist_ma60_pct": 1.95,
-        "disp20_pct": 2.7,
-        "atr14_pct": 3.37,
-        "dd52_pct": -14.91,
-        "rs60_pct": 9.59,
-        "vol_ratio_20d": 0.92,
-        "up_days_20d": 10,
-        "poc_price": 363.55,
-        "poc_dist_pct": 7.27,
-        "poc_role": "지지",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000104169"
       }
     },
     {
@@ -1512,6 +1659,13 @@
         "poc_dist_pct": 1.23,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0002115436"
       }
     },
     {
@@ -1562,6 +1716,70 @@
         "poc_dist_pct": 4.16,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001181412"
+      }
+    },
+    {
+      "code": "TSLA",
+      "name": "테슬라",
+      "market": "US",
+      "currency": "USD",
+      "sector": "EV·로봇",
+      "profile": "v1_us_volume",
+      "price": 389.99,
+      "pct": 0.63,
+      "score": 60,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": false,
+      "poc_price": 363.55,
+      "poc_role": "지지",
+      "add_buy_lo": 369.49,
+      "add_buy_hi": 385.12,
+      "tp1_price": 425.09,
+      "tp1_pct": 9.0,
+      "tp1_note": "위험대비 2배(2R)",
+      "stop_ma60": 376.73,
+      "breakdown": {
+        "trend": 25.0,
+        "rs": 16.8,
+        "high52": 8.1,
+        "flow": 9.2,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 388.82,
+        "ma20": 379.74,
+        "ma60": 382.53,
+        "ma120": 367.46,
+        "above_ma60": true,
+        "dist_ma60_pct": 1.95,
+        "disp20_pct": 2.7,
+        "atr14_pct": 3.37,
+        "dd52_pct": -14.91,
+        "rs60_pct": 9.59,
+        "vol_ratio_20d": 0.92,
+        "up_days_20d": 10,
+        "poc_price": 363.55,
+        "poc_dist_pct": 7.27,
+        "poc_role": "지지",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $13.1M",
+        "summary": "최근 30일 비계획 임원 장내매도 $13.1M (2명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1318605/000110465926137966/0001104659-26-137966-index.htm"
       }
     },
     {
@@ -1612,6 +1830,13 @@
         "poc_dist_pct": -4.81,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000059478"
       }
     },
     {
@@ -1662,6 +1887,13 @@
         "poc_dist_pct": 2.26,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001868275"
       }
     },
     {
@@ -1712,6 +1944,13 @@
         "poc_dist_pct": 7.84,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000901832"
       }
     },
     {
@@ -1762,6 +2001,13 @@
         "poc_dist_pct": -1.86,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000320193"
       }
     },
     {
@@ -1812,6 +2058,13 @@
         "poc_dist_pct": 0.22,
         "poc_role": "매물집중",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001692819"
       }
     },
     {
@@ -1862,6 +2115,13 @@
         "poc_dist_pct": 1.39,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000037996"
       }
     },
     {
@@ -1912,6 +2172,13 @@
         "poc_dist_pct": -0.48,
         "poc_role": "매물집중",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001065280"
       }
     },
     {
@@ -1962,6 +2229,13 @@
         "poc_dist_pct": -2.51,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000875320"
       }
     },
     {
@@ -2012,6 +2286,13 @@
         "poc_dist_pct": -2.34,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000946581"
       }
     }
   ],
@@ -2064,6 +2345,13 @@
         "poc_dist_pct": 45.22,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001327567"
       }
     },
     "ABBV": {
@@ -2114,6 +2402,13 @@
         "poc_dist_pct": 1.13,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001551152"
       }
     },
     "GD": {
@@ -2164,6 +2459,13 @@
         "poc_dist_pct": 6.99,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000040533"
       }
     },
     "BB": {
@@ -2214,6 +2516,13 @@
         "poc_dist_pct": 70.92,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001070235"
       }
     },
     "REGN": {
@@ -2264,6 +2573,13 @@
         "poc_dist_pct": 28.36,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000872589"
       }
     },
     "V": {
@@ -2314,6 +2630,13 @@
         "poc_dist_pct": 1.47,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001403161"
       }
     },
     "LMT": {
@@ -2364,6 +2687,13 @@
         "poc_dist_pct": 17.99,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000936468"
       }
     },
     "SPOT": {
@@ -2414,6 +2744,13 @@
         "poc_dist_pct": 6.26,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001639920"
       }
     },
     "TMO": {
@@ -2464,6 +2801,13 @@
         "poc_dist_pct": 4.78,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000097745"
       }
     },
     "PLTR": {
@@ -2514,6 +2858,13 @@
         "poc_dist_pct": 21.22,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001321655"
       }
     },
     "MA": {
@@ -2564,6 +2915,13 @@
         "poc_dist_pct": 17.87,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001141391"
       }
     },
     "AMGN": {
@@ -2614,6 +2972,13 @@
         "poc_dist_pct": 0.38,
         "poc_role": "매물집중",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000318154"
       }
     },
     "RTX": {
@@ -2664,6 +3029,13 @@
         "poc_dist_pct": 8.18,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000101829"
       }
     },
     "DHR": {
@@ -2714,6 +3086,13 @@
         "poc_dist_pct": 5.97,
         "poc_role": "지지",
         "is_squeeze": true
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000313616"
       }
     },
     "APP": {
@@ -2764,6 +3143,13 @@
         "poc_dist_pct": 55.28,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001751008"
       }
     },
     "AMZN": {
@@ -2814,6 +3200,13 @@
         "poc_dist_pct": 4.55,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001018724"
       }
     },
     "NOC": {
@@ -2864,56 +3257,13 @@
         "poc_dist_pct": 6.82,
         "poc_role": "지지",
         "is_squeeze": true
-      }
-    },
-    "AVGO": {
-      "code": "AVGO",
-      "name": "브로드컴",
-      "market": "US",
-      "currency": "USD",
-      "sector": "AI·반도체",
-      "profile": "v1_us_volume",
-      "price": 386.85,
-      "pct": -1.74,
-      "score": 76,
-      "score_delta": 0,
-      "status": "BUY",
-      "status_label": "★ 진입 고려",
-      "exit_reason": "",
-      "is_squeeze": false,
-      "poc_price": 351.4,
-      "poc_role": "지지",
-      "add_buy_lo": 351.92,
-      "add_buy_hi": 370.47,
-      "tp1_price": 495.01,
-      "tp1_pct": 28.0,
-      "tp1_note": "52주 고점 저항",
-      "stop_ma60": 337.61,
-      "breakdown": {
-        "trend": 30.0,
-        "rs": 17.0,
-        "high52": 4.9,
-        "flow": 20.0,
-        "regime": 4.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 394.95,
-        "ma20": 364.08,
-        "ma60": 344.08,
-        "ma120": 359.39,
-        "above_ma60": true,
-        "dist_ma60_pct": 12.43,
-        "disp20_pct": 6.25,
-        "atr14_pct": 4.18,
-        "dd52_pct": -21.85,
-        "rs60_pct": 10.08,
-        "vol_ratio_20d": 2.83,
-        "up_days_20d": 12,
-        "poc_price": 351.4,
-        "poc_dist_pct": 10.09,
-        "poc_role": "지지",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001133421"
       }
     },
     "GCT": {
@@ -2964,56 +3314,13 @@
         "poc_dist_pct": 24.03,
         "poc_role": "지지",
         "is_squeeze": false
-      }
-    },
-    "COST": {
-      "code": "COST",
-      "name": "코스트코",
-      "market": "US",
-      "currency": "USD",
-      "sector": "소비재",
-      "profile": "v1_us_volume",
-      "price": 1051.37,
-      "pct": -0.23,
-      "score": 73,
-      "score_delta": 0,
-      "status": "HOLD",
-      "status_label": "● 추세 유지",
-      "exit_reason": "",
-      "is_squeeze": true,
-      "poc_price": 901.14,
-      "poc_role": "지지",
-      "add_buy_lo": 1042.13,
-      "add_buy_hi": 1065.23,
-      "tp1_price": 1145.99,
-      "tp1_pct": 9.0,
-      "tp1_note": "위험대비 2배(2R)",
-      "stop_ma60": 1034.55,
-      "breakdown": {
-        "trend": 23.0,
-        "rs": 21.3,
-        "high52": 14.0,
-        "flow": 9.2,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 1045.25,
-        "ma20": 1054.68,
-        "ma60": 1042.9,
-        "ma120": 987.77,
-        "above_ma60": true,
-        "dist_ma60_pct": 0.81,
-        "disp20_pct": -0.31,
-        "atr14_pct": 1.49,
-        "dd52_pct": -6.43,
-        "rs60_pct": 19.51,
-        "vol_ratio_20d": 0.92,
-        "up_days_20d": 9,
-        "poc_price": 901.14,
-        "poc_dist_pct": 16.67,
-        "poc_role": "지지",
-        "is_squeeze": true
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001857816"
       }
     },
     "CRWD": {
@@ -3064,6 +3371,13 @@
         "poc_dist_pct": 16.46,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001535527"
       }
     },
     "ISRG": {
@@ -3114,6 +3428,70 @@
         "poc_dist_pct": 1.02,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001035267"
+      }
+    },
+    "AVGO": {
+      "code": "AVGO",
+      "name": "브로드컴",
+      "market": "US",
+      "currency": "USD",
+      "sector": "AI·반도체",
+      "profile": "v1_us_volume",
+      "price": 386.85,
+      "pct": -1.74,
+      "score": 71,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": false,
+      "poc_price": 351.4,
+      "poc_role": "지지",
+      "add_buy_lo": 351.92,
+      "add_buy_hi": 370.47,
+      "tp1_price": 495.01,
+      "tp1_pct": 28.0,
+      "tp1_note": "52주 고점 저항",
+      "stop_ma60": 337.61,
+      "breakdown": {
+        "trend": 30.0,
+        "rs": 17.0,
+        "high52": 4.9,
+        "flow": 20.0,
+        "regime": 4.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 394.95,
+        "ma20": 364.08,
+        "ma60": 344.08,
+        "ma120": 359.39,
+        "above_ma60": true,
+        "dist_ma60_pct": 12.43,
+        "disp20_pct": 6.25,
+        "atr14_pct": 4.18,
+        "dd52_pct": -21.85,
+        "rs60_pct": 10.08,
+        "vol_ratio_20d": 2.83,
+        "up_days_20d": 12,
+        "poc_price": 351.4,
+        "poc_dist_pct": 10.09,
+        "poc_role": "지지",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $25.9M",
+        "summary": "최근 30일 비계획 임원 장내매도 $25.9M (3명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016826000102/0001730168-26-000102-index.htm"
       }
     },
     "T": {
@@ -3164,6 +3542,13 @@
         "poc_dist_pct": 8.93,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000732717"
       }
     },
     "GE": {
@@ -3214,6 +3599,70 @@
         "poc_dist_pct": 8.67,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000040545"
+      }
+    },
+    "COST": {
+      "code": "COST",
+      "name": "코스트코",
+      "market": "US",
+      "currency": "USD",
+      "sector": "소비재",
+      "profile": "v1_us_volume",
+      "price": 1051.37,
+      "pct": -0.23,
+      "score": 68,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": true,
+      "poc_price": 901.14,
+      "poc_role": "지지",
+      "add_buy_lo": 1042.13,
+      "add_buy_hi": 1065.23,
+      "tp1_price": 1145.99,
+      "tp1_pct": 9.0,
+      "tp1_note": "위험대비 2배(2R)",
+      "stop_ma60": 1034.55,
+      "breakdown": {
+        "trend": 23.0,
+        "rs": 21.3,
+        "high52": 14.0,
+        "flow": 9.2,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 1045.25,
+        "ma20": 1054.68,
+        "ma60": 1042.9,
+        "ma120": 987.77,
+        "above_ma60": true,
+        "dist_ma60_pct": 0.81,
+        "disp20_pct": -0.31,
+        "atr14_pct": 1.49,
+        "dd52_pct": -6.43,
+        "rs60_pct": 19.51,
+        "vol_ratio_20d": 0.92,
+        "up_days_20d": 9,
+        "poc_price": 901.14,
+        "poc_dist_pct": 16.67,
+        "poc_role": "지지",
+        "is_squeeze": true
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $4.7M",
+        "summary": "최근 30일 비계획 임원 장내매도 $4.7M (3명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/909832/000090983226000197/0000909832-26-000197-index.htm"
       }
     },
     "AGLT": {
@@ -3264,6 +3713,13 @@
         "poc_dist_pct": 38.87,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0002074973"
       }
     },
     "META": {
@@ -3314,6 +3770,13 @@
         "poc_dist_pct": -3.61,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001326801"
       }
     },
     "HCM": {
@@ -3364,6 +3827,13 @@
         "poc_dist_pct": 3.81,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001648257"
       }
     },
     "WMT": {
@@ -3414,56 +3884,13 @@
         "poc_dist_pct": 16.09,
         "poc_role": "지지",
         "is_squeeze": false
-      }
-    },
-    "TSLA": {
-      "code": "TSLA",
-      "name": "테슬라",
-      "market": "US",
-      "currency": "USD",
-      "sector": "EV·로봇",
-      "profile": "v1_us_volume",
-      "price": 389.99,
-      "pct": 0.63,
-      "score": 65,
-      "score_delta": 0,
-      "status": "HOLD",
-      "status_label": "● 추세 유지",
-      "exit_reason": "",
-      "is_squeeze": false,
-      "poc_price": 363.55,
-      "poc_role": "지지",
-      "add_buy_lo": 369.49,
-      "add_buy_hi": 385.12,
-      "tp1_price": 425.09,
-      "tp1_pct": 9.0,
-      "tp1_note": "위험대비 2배(2R)",
-      "stop_ma60": 376.73,
-      "breakdown": {
-        "trend": 25.0,
-        "rs": 16.8,
-        "high52": 8.1,
-        "flow": 9.2,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 388.82,
-        "ma20": 379.74,
-        "ma60": 382.53,
-        "ma120": 367.46,
-        "above_ma60": true,
-        "dist_ma60_pct": 1.95,
-        "disp20_pct": 2.7,
-        "atr14_pct": 3.37,
-        "dd52_pct": -14.91,
-        "rs60_pct": 9.59,
-        "vol_ratio_20d": 0.92,
-        "up_days_20d": 10,
-        "poc_price": 363.55,
-        "poc_dist_pct": 7.27,
-        "poc_role": "지지",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000104169"
       }
     },
     "XOM": {
@@ -3514,6 +3941,13 @@
         "poc_dist_pct": 1.23,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0002115436"
       }
     },
     "SPCX": {
@@ -3564,6 +3998,70 @@
         "poc_dist_pct": 4.16,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001181412"
+      }
+    },
+    "TSLA": {
+      "code": "TSLA",
+      "name": "테슬라",
+      "market": "US",
+      "currency": "USD",
+      "sector": "EV·로봇",
+      "profile": "v1_us_volume",
+      "price": 389.99,
+      "pct": 0.63,
+      "score": 60,
+      "score_delta": -5,
+      "status": "HOLD",
+      "status_label": "● 추세 유지",
+      "exit_reason": "",
+      "is_squeeze": false,
+      "poc_price": 363.55,
+      "poc_role": "지지",
+      "add_buy_lo": 369.49,
+      "add_buy_hi": 385.12,
+      "tp1_price": 425.09,
+      "tp1_pct": 9.0,
+      "tp1_note": "위험대비 2배(2R)",
+      "stop_ma60": 376.73,
+      "breakdown": {
+        "trend": 25.0,
+        "rs": 16.8,
+        "high52": 8.1,
+        "flow": 9.2,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 388.82,
+        "ma20": 379.74,
+        "ma60": 382.53,
+        "ma120": 367.46,
+        "above_ma60": true,
+        "dist_ma60_pct": 1.95,
+        "disp20_pct": 2.7,
+        "atr14_pct": 3.37,
+        "dd52_pct": -14.91,
+        "rs60_pct": 9.59,
+        "vol_ratio_20d": 0.92,
+        "up_days_20d": 10,
+        "poc_price": 363.55,
+        "poc_dist_pct": 7.27,
+        "poc_role": "지지",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $13.1M",
+        "summary": "최근 30일 비계획 임원 장내매도 $13.1M (2명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1318605/000110465926137966/0001104659-26-137966-index.htm"
       }
     },
     "LLY": {
@@ -3614,6 +4112,13 @@
         "poc_dist_pct": -4.81,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000059478"
       }
     },
     "CEG": {
@@ -3664,6 +4169,13 @@
         "poc_dist_pct": 2.26,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001868275"
       }
     },
     "AZN": {
@@ -3714,6 +4226,13 @@
         "poc_dist_pct": 7.84,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000901832"
       }
     },
     "AAPL": {
@@ -3764,6 +4283,13 @@
         "poc_dist_pct": -1.86,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000320193"
       }
     },
     "VST": {
@@ -3814,6 +4340,13 @@
         "poc_dist_pct": 0.22,
         "poc_role": "매물집중",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001692819"
       }
     },
     "F": {
@@ -3864,6 +4397,13 @@
         "poc_dist_pct": 1.39,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000037996"
       }
     },
     "NFLX": {
@@ -3914,6 +4454,13 @@
         "poc_dist_pct": -0.48,
         "poc_role": "매물집중",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001065280"
       }
     },
     "VRTX": {
@@ -3964,6 +4511,13 @@
         "poc_dist_pct": -2.51,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000875320"
       }
     },
     "TTWO": {
@@ -4014,6 +4568,13 @@
         "poc_dist_pct": -2.34,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000946581"
       }
     },
     "NVO": {
@@ -4064,6 +4625,13 @@
         "poc_dist_pct": 3.57,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000353278"
       }
     },
     "JNJ": {
@@ -4114,6 +4682,13 @@
         "poc_dist_pct": -4.37,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000200406"
       }
     },
     "RIVN": {
@@ -4164,6 +4739,13 @@
         "poc_dist_pct": 4.87,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001874178"
       }
     },
     "MSFT": {
@@ -4214,6 +4796,13 @@
         "poc_dist_pct": -7.13,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000789019"
       }
     },
     "IONQ": {
@@ -4264,6 +4853,13 @@
         "poc_dist_pct": 1.47,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001824920"
       }
     },
     "MRK": {
@@ -4314,6 +4910,13 @@
         "poc_dist_pct": -7.55,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000310158"
       }
     },
     "ORCL": {
@@ -4364,6 +4967,70 @@
         "poc_dist_pct": -11.59,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001341439"
+      }
+    },
+    "GEV": {
+      "code": "GEV",
+      "name": "GE버노바",
+      "market": "US",
+      "currency": "USD",
+      "sector": "전력인프라",
+      "profile": "v1_us_volume",
+      "price": 796.68,
+      "pct": -1.28,
+      "score": 36,
+      "score_delta": 5,
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 하회 (-3.1%)",
+      "is_squeeze": false,
+      "poc_price": 776.56,
+      "poc_role": "지지",
+      "add_buy_lo": 752.17,
+      "add_buy_hi": 786.56,
+      "tp1_price": 941.62,
+      "tp1_pct": 18.2,
+      "tp1_note": "위험대비 2배(2R)",
+      "stop_ma60": 808.84,
+      "breakdown": {
+        "trend": 7.0,
+        "rs": 5.5,
+        "high52": 0.0,
+        "flow": 12.9,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 810.18,
+        "ma20": 774.72,
+        "ma60": 822.3,
+        "ma120": 899.99,
+        "above_ma60": false,
+        "dist_ma60_pct": -3.12,
+        "disp20_pct": 2.83,
+        "atr14_pct": 3.64,
+        "dd52_pct": -33.38,
+        "rs60_pct": -15.45,
+        "vol_ratio_20d": 1.29,
+        "up_days_20d": 11,
+        "poc_price": 776.56,
+        "poc_dist_pct": 2.59,
+        "poc_role": "지지",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "POSITIVE",
+        "badge": "내부자 매수 $1.0M",
+        "summary": "최근 30일 내부자 장내매수 $1.0M (1명 · 2026-12-15)",
+        "score_adj": 5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1996810/000162828026079346/0001628280-26-079346-index.htm"
       }
     },
     "BLSH": {
@@ -4414,6 +5081,13 @@
         "poc_dist_pct": 18.77,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001872195"
       }
     },
     "FCX": {
@@ -4464,6 +5138,13 @@
         "poc_dist_pct": 9.34,
         "poc_role": "지지",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000831259"
       }
     },
     "PBF": {
@@ -4514,6 +5195,13 @@
         "poc_dist_pct": -13.61,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001534504"
       }
     },
     "JPM": {
@@ -4564,56 +5252,13 @@
         "poc_dist_pct": -8.82,
         "poc_role": "저항",
         "is_squeeze": false
-      }
-    },
-    "CRBG": {
-      "code": "CRBG",
-      "name": "Corebridge Financial",
-      "market": "US",
-      "currency": "USD",
-      "sector": "미국",
-      "profile": "v1_us_volume",
-      "price": 31.88,
-      "pct": -0.28,
-      "score": 32,
-      "score_delta": 0,
-      "status": "EXIT",
-      "status_label": "▼ 추세 이탈",
-      "exit_reason": "60일선 하회 (-6.3%)",
-      "is_squeeze": false,
-      "poc_price": 33.98,
-      "poc_role": "저항",
-      "add_buy_lo": 31.48,
-      "add_buy_hi": 32.65,
-      "tp1_price": 36.71,
-      "tp1_pct": 15.2,
-      "tp1_note": "52주 고점 저항",
-      "stop_ma60": 33.57,
-      "breakdown": {
-        "trend": 0.0,
-        "rs": 11.5,
-        "high52": 9.3,
-        "flow": 5.2,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 32.1,
-        "ma20": 32.25,
-        "ma60": 34.02,
-        "ma120": 33.58,
-        "above_ma60": false,
-        "dist_ma60_pct": -6.3,
-        "disp20_pct": -1.14,
-        "atr14_pct": 2.97,
-        "dd52_pct": -13.16,
-        "rs60_pct": -2.21,
-        "vol_ratio_20d": 0.52,
-        "up_days_20d": 8,
-        "poc_price": 33.98,
-        "poc_dist_pct": -6.18,
-        "poc_role": "저항",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0000019617"
       }
     },
     "SCCO": {
@@ -4664,56 +5309,13 @@
         "poc_dist_pct": -26.46,
         "poc_role": "저항",
         "is_squeeze": false
-      }
-    },
-    "GEV": {
-      "code": "GEV",
-      "name": "GE버노바",
-      "market": "US",
-      "currency": "USD",
-      "sector": "전력인프라",
-      "profile": "v1_us_volume",
-      "price": 796.68,
-      "pct": -1.28,
-      "score": 31,
-      "score_delta": 0,
-      "status": "EXIT",
-      "status_label": "▼ 추세 이탈",
-      "exit_reason": "60일선 하회 (-3.1%)",
-      "is_squeeze": false,
-      "poc_price": 776.56,
-      "poc_role": "지지",
-      "add_buy_lo": 752.17,
-      "add_buy_hi": 786.56,
-      "tp1_price": 941.62,
-      "tp1_pct": 18.2,
-      "tp1_note": "위험대비 2배(2R)",
-      "stop_ma60": 808.84,
-      "breakdown": {
-        "trend": 7.0,
-        "rs": 5.5,
-        "high52": 0.0,
-        "flow": 12.9,
-        "regime": 6.0,
-        "consensus": null
       },
-      "metrics": {
-        "ma10": 810.18,
-        "ma20": 774.72,
-        "ma60": 822.3,
-        "ma120": 899.99,
-        "above_ma60": false,
-        "dist_ma60_pct": -3.12,
-        "disp20_pct": 2.83,
-        "atr14_pct": 3.64,
-        "dd52_pct": -33.38,
-        "rs60_pct": -15.45,
-        "vol_ratio_20d": 1.29,
-        "up_days_20d": 11,
-        "poc_price": 776.56,
-        "poc_dist_pct": 2.59,
-        "poc_role": "지지",
-        "is_squeeze": false
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001001838"
       }
     },
     "SE": {
@@ -4764,6 +5366,13 @@
         "poc_dist_pct": -2.0,
         "poc_role": "저항",
         "is_squeeze": false
+      },
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001703399"
       }
     },
     "IOND": {
@@ -4876,7 +5485,7 @@
       "price": 20.44,
       "pct": 13.05,
       "score": 28,
-      "score_delta": 1,
+      "score_delta": 0,
       "status": "EXIT",
       "status_label": "▼ 추세 이탈",
       "exit_reason": "60일선 하회 (-1.3%)",
@@ -4964,6 +5573,63 @@
         "poc_dist_pct": -8.06,
         "poc_role": "저항",
         "is_squeeze": false
+      }
+    },
+    "CRBG": {
+      "code": "CRBG",
+      "name": "Corebridge Financial",
+      "market": "US",
+      "currency": "USD",
+      "sector": "미국",
+      "profile": "v1_us_volume",
+      "price": 31.88,
+      "pct": -0.28,
+      "score": 27,
+      "score_delta": -5,
+      "status": "EXIT",
+      "status_label": "▼ 추세 이탈",
+      "exit_reason": "60일선 하회 (-6.3%)",
+      "is_squeeze": false,
+      "poc_price": 33.98,
+      "poc_role": "저항",
+      "add_buy_lo": 31.48,
+      "add_buy_hi": 32.65,
+      "tp1_price": 36.71,
+      "tp1_pct": 15.2,
+      "tp1_note": "52주 고점 저항",
+      "stop_ma60": 33.57,
+      "breakdown": {
+        "trend": 0.0,
+        "rs": 11.5,
+        "high52": 9.3,
+        "flow": 5.2,
+        "regime": 6.0,
+        "consensus": null
+      },
+      "metrics": {
+        "ma10": 32.1,
+        "ma20": 32.25,
+        "ma60": 34.02,
+        "ma120": 33.58,
+        "above_ma60": false,
+        "dist_ma60_pct": -6.3,
+        "disp20_pct": -1.14,
+        "atr14_pct": 2.97,
+        "dd52_pct": -13.16,
+        "rs60_pct": -2.21,
+        "vol_ratio_20d": 0.52,
+        "up_days_20d": 8,
+        "poc_price": 33.98,
+        "poc_dist_pct": -6.18,
+        "poc_role": "저항",
+        "is_squeeze": false
+      },
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $166.6M",
+        "summary": "최근 30일 비계획 임원 장내매도 $166.6M (1명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1889539/000119312526492114/0001193125-26-492114-index.htm"
       }
     },
     "SLS": {

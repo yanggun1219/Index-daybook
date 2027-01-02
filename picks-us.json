@@ -1,8 +1,8 @@
 {
   "scan_date": "2027-01-02",
-  "updated_kst": "2027-01-02 11:12 KST",
-  "universe_count": 163,
-  "candidate_count": 163,
+  "updated_kst": "2027-01-02 11:33 KST",
+  "universe_count": 164,
+  "candidate_count": 164,
   "qualified_count": 12,
   "picks": [
     {
@@ -28,7 +28,14 @@
         "60일 고점 대비 -22.8% 낙폭 과대 구간에서 반전 시도",
         "거래량 평소 대비 3.0배 · 일간 +13.1% (5일 +9.0%) 반등",
         "5일 이동평균선 회복으로 숏 포지션 손절·환매수 자극"
-      ]
+      ],
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001322422"
+      }
     },
     {
       "code": "IONQ",
@@ -53,7 +60,14 @@
         "60일 고점 대비 -23.3% 낙폭 과대 구간에서 반전 시도",
         "거래량 평소 대비 2.9배 · 일간 -4.2% (5일 +4.1%) 반등",
         "5일 이동평균선 회복으로 숏 포지션 손절·환매수 자극"
-      ]
+      ],
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001824920"
+      }
     },
     {
       "code": "TSLA",
@@ -62,7 +76,7 @@
       "currency": "USD",
       "sector": "EV·로봇·우주",
       "concept": "눌림목 반등",
-      "score": 66,
+      "score": 61,
       "price": 389.99,
       "pct": 0.63,
       "tr_mil": 9435,
@@ -77,8 +91,15 @@
       "reasons": [
         "상승 추세(20일>60일) 중 단기 조정(-1.0%) 뒤 반등 양봉",
         "20일선($379.74) 부근 지지 확인 후 재상승 시도",
-        "단기 과열을 식힌 자리라 손익비 양호"
-      ]
+        "⚠ SEC 최근 30일 비계획 임원 장내매도 $13.1M (2명)"
+      ],
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $13.1M",
+        "summary": "최근 30일 비계획 임원 장내매도 $13.1M (2명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1318605/000110465926137966/0001104659-26-137966-index.htm"
+      }
     },
     {
       "code": "CCC",
@@ -103,7 +124,14 @@
         "최근 거래량 3.4배 급증에도 주가 +0.3%로 매물 흡수",
         "거래대금 $270M 대량 손바뀜 후 가격 안정",
         "60일 고점 대비 -1.9%로 추격 부담 적은 구간"
-      ]
+      ],
+      "sec": {
+        "status": "CLEAN",
+        "badge": "",
+        "summary": "",
+        "score_adj": 0,
+        "filing_url": "https://www.sec.gov/edgar/browse/?CIK=0001818201"
+      }
     },
     {
       "code": "CRBG",
@@ -112,7 +140,7 @@
       "currency": "USD",
       "sector": "미국 테마주",
       "concept": "조용한 매집",
-      "score": 77,
+      "score": 72,
       "price": 31.88,
       "pct": -0.28,
       "tr_mil": 1079,
@@ -127,8 +155,15 @@
       "reasons": [
         "최근 거래량 6.0배 급증에도 주가 -0.3%로 매물 흡수",
         "거래대금 $1,079M 대량 손바뀜 후 가격 안정",
-        "60일 고점 대비 -13.2%로 추격 부담 적은 구간"
-      ]
+        "⚠ SEC 최근 30일 비계획 임원 장내매도 $166.6M (1명)"
+      ],
+      "sec": {
+        "status": "CAUTION",
+        "badge": "임원매도 $166.6M",
+        "summary": "최근 30일 비계획 임원 장내매도 $166.6M (1명)",
+        "score_adj": -5,
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1889539/000119312526492114/0001193125-26-492114-index.htm"
+      }
     }
   ],
   "history": [

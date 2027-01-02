@@ -2064,6 +2064,66 @@ async function fetchOracleStats(force = false) {
   }
 }
 
+function renderUsSecBadgeHtml(sec, d) {
+  if (!sec || !sec.badge) return '';
+  const st = String(sec.status || '').toUpperCase();
+  if (st === 'CLEAN') return '';
+  let bg = d ? 'rgba(148,163,184,0.16)' : '#F1F5F9';
+  let fg = d ? '#CBD5E1' : '#475569';
+  let icon = '🏛 ';
+  if (st === 'POSITIVE') {
+    bg = d ? 'rgba(16,185,129,0.18)' : '#ECFDF5';
+    fg = d ? '#6EE7B7' : '#047857';
+  } else if (st === 'CAUTION') {
+    bg = d ? 'rgba(245,158,11,0.18)' : '#FFFBEB';
+    fg = d ? '#FCD34D' : '#B45309';
+    icon = '⚠ ';
+  } else if (st === 'DANGER') {
+    bg = d ? 'rgba(244,63,94,0.20)' : '#FFF1F2';
+    fg = d ? '#FDA4AF' : '#BE123C';
+    icon = '🚨 ';
+  }
+  const inner = `${icon}${escHoldHtml(sec.badge)}`;
+  const url = String(sec.filing_url || '');
+  if (url && /^https:\/\/www\.sec\.gov\//i.test(url)) {
+    return `<a href="${escHoldHtml(url)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full text-[10px] font-black no-underline hover:opacity-80" style="background-color:${bg}; color:${fg};" title="SEC EDGAR 공식 공시 보기">${inner}</a>`;
+  }
+  return `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${bg}; color:${fg};">${inner}</span>`;
+}
+
+function renderUsSecStripHtml(sec, d, fallbackStyle = '') {
+  if (!sec || !sec.summary) return '';
+  const st = String(sec.status || '').toUpperCase();
+  if (st === 'CLEAN') return '';
+  let bg = d ? 'rgba(148,163,184,0.10)' : '#F8FAFC';
+  let bd = d ? 'rgba(148,163,184,0.22)' : '#E2E8F0';
+  let fg = d ? '#CBD5E1' : '#475569';
+  let icon = '🏛';
+  if (st === 'POSITIVE') {
+    bg = d ? 'rgba(16,185,129,0.12)' : '#ECFDF5';
+    bd = d ? 'rgba(16,185,129,0.28)' : '#A7F3D0';
+    fg = d ? '#6EE7B7' : '#047857';
+  } else if (st === 'CAUTION') {
+    bg = d ? 'rgba(245,158,11,0.12)' : '#FFFBEB';
+    bd = d ? 'rgba(245,158,11,0.28)' : '#FDE68A';
+    fg = d ? '#FCD34D' : '#B45309';
+    icon = '⚠';
+  } else if (st === 'DANGER') {
+    bg = d ? 'rgba(244,63,94,0.14)' : '#FFF1F2';
+    bd = d ? 'rgba(244,63,94,0.34)' : '#FECDD3';
+    fg = d ? '#FDA4AF' : '#BE123C';
+    icon = '🚨';
+  }
+  const url = String(sec.filing_url || '');
+  const linkHtml = (url && /^https:\/\/www\.sec\.gov\//i.test(url))
+    ? `<a href="${escHoldHtml(url)}" target="_blank" rel="noopener noreferrer" class="shrink-0 font-black underline opacity-80 hover:opacity-100" style="color:${fg};">원문 →</a>`
+    : '';
+  return `<div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-bold leading-snug" style="background:${bg}; border:1px solid ${bd}; color:${fg}; ${fallbackStyle}">
+    <span class="min-w-0 truncate">${icon} SEC 공식 · ${escHoldHtml(sec.summary)}</span>
+    ${linkHtml}
+  </div>`;
+}
+
 function renderPicksView() {
   const box = document.getElementById('picks-view');
   if (!box) return;
@@ -2189,6 +2249,8 @@ function renderPicksView() {
         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.up}1A; color:${c.up};">레버리지</span>`
         : (isEtfCard ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${accentBg}; color:${accentCol};">${p.market || 'ETF'}</span>` : '');
 
+    const secBadgeHtml = isUsd ? renderUsSecBadgeHtml(p.sec, d) : '';
+
     return `<div class="rounded-[24px] p-4 space-y-2.5" style="${cardStyle}">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
@@ -2197,6 +2259,7 @@ function renderPicksView() {
             ${prodBadge}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold opacity-75" style="${tileStyle}">${p.sector || '기타'}</span>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background-color:${c.up}18; color:${c.up};">${p.concept || '추천'}</span>
+            ${secBadgeHtml}
           </div>
           <div class="flex items-baseline gap-1.5">
             <span class="text-base font-black tracking-tight">${p.name}</span>
@@ -5163,6 +5226,10 @@ function renderHoldingsView() {
         : `<div class="text-[9px] font-bold opacity-55">20일선 추가매수</div>
            <div class="font-black mt-0.5 leading-tight" style="color:${c.text};">${fmtSwingPx(sw.add_buy_lo, isUs)}<br/>~ ${fmtSwingPx(sw.add_buy_hi, isUs)}</div>`;
 
+      const holdSecHtml = (isUs && sw.sec && ['DANGER', 'CAUTION', 'POSITIVE'].includes(String(sw.sec.status || '').toUpperCase()))
+        ? renderUsSecStripHtml(sw.sec, d)
+        : '';
+
       outHtml += `
         <div class="mt-2 rounded-2xl p-2.5 space-y-2 tabular" style="background:${subBg}; border:1px solid ${borderCol};">
           <div class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10.5px] font-extrabold" style="background:${stripBg}; border:1px solid ${rm.stripBorder}; color:${fg};">
@@ -5172,6 +5239,7 @@ function renderHoldingsView() {
             </span>
             <span class="text-[9.5px] font-bold opacity-70 shrink-0">${escHoldHtml(plan.tp1Note || '4~12주')}</span>
           </div>
+          ${holdSecHtml}
           <div class="grid grid-cols-3 gap-1.5 text-[10px]">
             <div class="p-2 rounded-xl" style="background:${cardBg}; border:1px solid ${borderCol};">
               ${box1Html}
@@ -6183,6 +6251,7 @@ function renderSwingView() {
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${stBg}; color:${stFg};">${escHoldHtml(it.status_label)}</span>
                   ${(it.quiet_accum || (mt && mt.quiet_accum)) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? '#1E3A5F' : '#DBEAFE'}; color:${d ? '#93C5FD' : '#1D4ED8'};">💎 조용한 매집${(it.quiet_accum_vol || (mt && mt.quiet_accum_vol)) ? ' ' + (it.quiet_accum_vol || mt.quiet_accum_vol) + 'x' : ''}</span>` : ''}
                   ${(it.is_squeeze || (mt && mt.is_squeeze)) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black" style="background:${d ? '#4C1D95' : '#EDE9FE'}; color:${d ? '#DDD6FE' : '#5B21B6'};">⚡ 스퀴즈 응축</span>` : ''}
+                  ${isUs ? renderUsSecBadgeHtml(it.sec, d) : ''}
                   <span class="text-[10px] font-bold opacity-55">${escHoldHtml(it.sector || '기타')}</span>
                   ${it.profile === 'v2_consensus' ? `<span class="text-[9.5px] font-black opacity-65">· 실적반영</span>` : ''}
                 </div>
@@ -6197,6 +6266,7 @@ function renderSwingView() {
               </div>
             </div>
             ${it.exit_reason ? `<div class="px-3 py-1.5 rounded-xl text-[11px] font-black" style="background:${stBg}; color:${stFg};">경고 사유: ${escHoldHtml(it.exit_reason)}</div>` : ''}
+            ${(isUs && it.sec && !String(it.exit_reason || '').startsWith('SEC ')) ? renderUsSecStripHtml(it.sec, d) : ''}
             <div class="grid ${bars.length === 6 ? 'grid-cols-6' : 'grid-cols-5'} gap-1.5 text-center">
               ${bars.map(([lbl, val, mx]) => {
                 const v = Number(val || 0);

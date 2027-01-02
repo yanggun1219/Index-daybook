@@ -15,6 +15,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
+try:
+    from sec_edgar import audit_us_ticker_sec, load_ticker_cik_map
+except ImportError:
+    from scanner.sec_edgar import audit_us_ticker_sec, load_ticker_cik_map
+
 KST = timezone(timedelta(hours=9))
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -535,14 +540,62 @@ def evaluate_previous(prev_data, price_map):
     return history
 
 
-def filter_us_candidates_risk(scored_list: list[dict], check_limit: int = 10) -> list[dict]:
-    """상위 미국 추천 후보의 AI 종목 악재 필터링 (치명적 악재 제외, 중급 악재 감점)"""
+def filter_us_candidates_risk(scored_list: list[dict], check_limit: int = 15) -> list[dict]:
+    """상위 미국 추천 후보의 AI 악재 + SEC EDGAR 공식 공시(증자·8-K·Form 4 내부자) 정밀 필터링"""
     ordered = sorted(scored_list, key=lambda x: x["score"], reverse=True)
     head = ordered[:check_limit]
     tail = ordered[check_limit:]
 
+    # SEC 티커-CIK 매핑 1회 사전 로드
+    load_ticker_cik_map()
+
+    def _apply_adj(obj: dict, delta: int, note: str | None = None):
+        obj["score"] = max(45, min(96, int(obj["score"]) + delta))
+        if note:
+            base_r = [r for r in (obj.get("reasons") or []) if r != note]
+            obj["reasons"] = (base_r[:2] + [note]) if len(base_r) >= 2 else (base_r + [note])
+        if isinstance(obj.get("all_concepts"), list):
+            new_cs = []
+            for x in obj["all_concepts"]:
+                nx = dict(x)
+                nx["score"] = max(45, min(96, int(nx["score"]) + delta))
+                if note:
+                    xr = [r for r in (nx.get("reasons") or []) if r != note]
+                    nx["reasons"] = (xr[:2] + [note]) if len(xr) >= 2 else (xr + [note])
+                new_cs.append(nx)
+            obj["all_concepts"] = new_cs
+
     def _audit(item):
         sym = item["code"]
+        out = dict(item)
+
+        # 1) SEC EDGAR 공식 공시 · Form 4 내부자 점검
+        try:
+            sec = audit_us_ticker_sec(sym, lookback_days=21, form4_days=30, max_form4=4)
+        except Exception:
+            sec = None
+
+        if isinstance(sec, dict):
+            if sec.get("exclude"):
+                print(f"      [FILTER] Excluded US {sym} SEC danger: {sec.get('summary', '')}")
+                return None
+            out["sec"] = {
+                "status": sec.get("status", "CLEAN"),
+                "badge": sec.get("badge", ""),
+                "summary": sec.get("summary", ""),
+                "score_adj": int(sec.get("score_adj") or 0),
+                "filing_url": sec.get("filing_url", ""),
+            }
+            adj = int(sec.get("score_adj") or 0)
+            st = sec.get("status")
+            if st == "POSITIVE" and sec.get("summary"):
+                _apply_adj(out, adj, f"🏛 SEC {sec['summary']}")
+                print(f"      [SEC+] {sym} ({adj:+d}): {sec['summary']}")
+            elif st == "CAUTION" and sec.get("summary"):
+                _apply_adj(out, adj, f"⚠ SEC {sec['summary']}")
+                print(f"      [SEC!] {sym} ({adj:+d}): {sec['summary']}")
+
+        # 2) AI 종목 뉴스 악재 점검
         try:
             req = urllib.request.Request(
                 f"https://index-daybook-live.yanggun1219.workers.dev/stock?q={urllib.parse.quote(sym)}",
@@ -557,21 +610,14 @@ def filter_us_candidates_risk(scored_list: list[dict], check_limit: int = 10) ->
                     print(f"      [FILTER] Excluded US {sym} severe AI news ({sc_ai:.0f}): {ai.get('reason', '')}")
                     return None
                 if sc_ai <= -55.0:
-                    out = dict(item)
-                    out["score"] = max(45, int(out["score"]) - 18)
-                    if isinstance(out.get("all_concepts"), list):
-                        out["all_concepts"] = [
-                            {**x, "score": max(45, int(x["score"]) - 18)} for x in out["all_concepts"]
-                        ]
                     r_txt = str(ai.get("reason") or "뉴스 악재 주의")[:34]
-                    out["reasons"] = list(out.get("reasons") or [])[:2] + [f"⚠ 뉴스 주의: {r_txt}"]
-                    return out
+                    _apply_adj(out, -18, f"⚠ 뉴스 주의: {r_txt}")
         except Exception:
             pass
-        return item
+        return out
 
     kept = []
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futs = [pool.submit(_audit, it) for it in head]
         for f in as_completed(futs):
             res = f.result()
@@ -611,7 +657,7 @@ def main():
     price_map = {d["code"]: d["rows"][-1][3] for d in details if d.get("rows")}
     scored = [score_us_candidate(d, market_regime=us_regime) for d in details]
     scored = [x for x in scored if x]
-    scored = filter_us_candidates_risk(scored, check_limit=10)
+    scored = filter_us_candidates_risk(scored, check_limit=15)
     top5 = pick_diverse_top5(scored)
     if not top5:
         print("[WARN] 미국 조건 통과 종목 0건 — 기존 picks-us.json을 유지합니다.")
